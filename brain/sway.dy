@@ -1,0 +1,87 @@
+// Its body as a posture, both feet flat on the floor: how far it crouches, tips
+// to a side, bows and twists. sway.net adds what keeps it on its feet.
+
+use robot
+use hop
+
+struct Posture {
+    crouch: rad     // the fold of the knees
+    tip: rad        // of the trunk, more is to its right
+    bow: rad        // more is forward
+    twist: rad      // more is to its left
+}
+
+const UPRIGHT = Posture { crouch: 0rad, tip: 0rad, bow: 0rad, twist: 0rad }
+
+// As far as it was trained.
+type Crouch = 0rad..=1.5rad
+type Tip = -0.13rad..=0.13rad     // further, and a hip is at the trunk
+type Bend = -0.2rad..=0.28rad
+type Twist = -0.28rad..=0.28rad
+
+const LONG = 108mm      // a straight leg
+const WIDE = 17.5mm     // from the middle of the trunk to where a leg hangs
+
+fn Posture.bent(self) -> bool {
+    self.crouch > 0.03rad || abs(self.tip) > 0.015rad || abs(self.bow) > 0.015rad || abs(self.twist) > 0.015rad
+}
+
+// Where down is, seen from a trunk that is held like this.
+fn Posture.down(self) -> [float; 3] {
+    [sin(self.bow), -cos(self.bow) * sin(self.tip), -cos(self.bow) * cos(self.tip)]
+}
+
+// How far a joint of this posture is from the same joint standing tall.
+fn posture(j: Joint, p: Posture) -> rad {
+    match j {
+        Joint.LeftHipYaw => p.twist
+        Joint.RightHipYaw => p.twist
+        Joint.LeftHipRoll => -p.tip
+        Joint.RightHipRoll => -p.tip
+        Joint.LeftHipPitch => hip(p, 1.0)
+        Joint.LeftKnee => fold(p, 1.0)
+        Joint.LeftAnkle => ankle(p, 1.0)
+        Joint.RightHipPitch => -hip(p, -1.0)
+        Joint.RightKnee => -fold(p, -1.0)
+        Joint.RightAnkle => -ankle(p, -1.0)
+        _ => 0rad
+    }
+}
+
+// `side` is 1 for the left leg and -1 for the right one.
+fn fold(p: Posture, side: float) -> rad {
+    let down = LONG * (1.0 - cos(p.crouch / 2.0)) - WIDE * sin(p.tip) * side
+    acos(1.0 - max(0mm, min(50mm, down)) / LONG) * 2.0
+}
+
+fn lean(p: Posture, side: float) -> rad {
+    p.bow * 0.7 + 1rad * (WIDE / LONG * sin(p.twist) * side)
+}
+
+fn hip(p: Posture, side: float) -> rad { fold(p, side) / 2.0 - lean(p, side) - p.bow }
+
+fn ankle(p: Posture, side: float) -> rad { lean(p, side) + fold(p, side) / 2.0 }
+
+test "both legs do the same in a crouch, and stand tall without one" {
+    let deep = Posture { crouch: 1.2rad, tip: 0rad, bow: 0rad, twist: 0rad }
+    for j in Joint.all { assert abs(posture(j, UPRIGHT)) < 0.001rad }
+    assert abs(posture(Joint.LeftKnee, deep) - 1.2rad) < 0.001rad
+    assert abs(posture(Joint.LeftKnee, deep) + posture(Joint.RightKnee, deep)) < 0.001rad
+    assert abs(posture(Joint.LeftHipPitch, deep) - 0.6rad) < 0.001rad
+    assert !UPRIGHT.bent() && deep.bent()
+}
+
+test "it folds the leg on the side that it tips to" {
+    let p = Posture { crouch: 0.6rad, tip: 0.2rad, bow: 0rad, twist: 0rad }
+    assert fold(p, -1.0) > 0.6rad && fold(p, 1.0) < 0.6rad
+}
+
+test "no posture asks for a joint past its end stop" {
+    for c in 0..4 { for t in 0..3 { for b in 0..3 { for w in 0..3 {
+        let p = Posture {
+            crouch: 0.5rad * float(c), tip: 0.13rad * (float(t) - 1.0),
+            bow: 0.24rad * (float(b) - 0.8), twist: 0.28rad * (float(w) - 1.0),
+        }
+        for j in Joint.all { assert past_end(j, tall(j) + posture(j, p)) <= 2deg }
+    } } } }
+}

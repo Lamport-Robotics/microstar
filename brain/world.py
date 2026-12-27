@@ -34,15 +34,33 @@ def load(name):
     return importlib.import_module(name)
 
 
-def simulation(task="velocity", robot="microstar", floor=None, volts=7.7):
-    """`floor="full"` lets the whole body touch the floor and not only the feet. `volts` is the battery."""
+def simulation(task="velocity", robot="microstar", floor=None, volts=7.7, ball=False):
+    """`floor="full"` lets the whole body touch the floor and not only the feet. `volts` is the battery.
+    With `ball` there is one of 70 mm and 15 g, which `lay_ball` puts somewhere."""
+    from microstar import infer_velocity
     from microstar.infer_velocity import VelocitySimulation, parse_args
     policy = {"velocity": "walking.onnx", "stand": "standing.onnx"}[task]
-    sim = VelocitySimulation(parse_args(
-        [task, str(PACKAGE / "policies" / policy), "--robot-dir", str(PACKAGE / "robot" / robot), "--vin", str(volts),
-         *(["--collision-profile", floor] if floor else [])], replay=True))
+    build = infer_velocity.build_model
+    if ball:
+        infer_velocity.build_model = lambda args, calibration, foot: build(args, calibration, "left")
+    try:
+        sim = VelocitySimulation(parse_args(
+            [task, str(PACKAGE / "policies" / policy), "--robot-dir", str(PACKAGE / "robot" / robot), "--vin", str(volts),
+             *(["--collision-profile", floor] if floor else [])], replay=True))
+    finally:
+        infer_velocity.build_model = build
     sim.volts = volts
     return sim
+
+
+def lay_ball(sim, ahead, left):
+    """On the floor, this far from the middle of the trunk, and still."""
+    d, j = sim.data, sim.model.joint("ball_free")
+    R = d.xmat[sim.trunk].reshape(3, 3)[:2, 0]
+    c, s = R / np.linalg.norm(R)
+    q, v = int(j.qposadr[0]), int(j.dofadr[0])
+    d.qpos[q:q + 3] = *(d.xpos[sim.trunk][:2] + [c * ahead - s * left, s * ahead + c * left]), 0.0355
+    d.qpos[q + 3:q + 7], d.qvel[v:v + 6] = [1, 0, 0, 0], 0
 
 
 class World:

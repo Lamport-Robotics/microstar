@@ -1,11 +1,14 @@
 // What makes it Microstar and not just a walking robot. It turns its head
 // before it turns its body, looks around when nobody wants anything, looks at
-// whoever pushed it, and shakes its head after it got up.
+// whoever pushed it, and shakes its head after it got up. It dances when it
+// hears a beat, and a doze ends when somebody wants something.
 
 use feel
 use hop
+use sway
+use kick
 
-enum Act { None, Nod, Shake, Tilt, Hop, Bow, Dance, Pushed }
+enum Act { None, Nod, Shake, Tilt, Hop, Bow, Dance, Pushed, Wave, Surprise, Doze, KickLeft, KickRight }
 
 const BEAT = 500ms        // of the dance: one stride of its walk
 
@@ -42,6 +45,8 @@ machine Footing {
 
 struct Mind {
     pose: Pose
+    posture: Posture
+    dancing: bool       // to a beat that it hears
     act: Act
     act_time: s
     turn_time: s        // for how long somebody has wanted a turn
@@ -61,6 +66,8 @@ struct Mind {
 fn new_mind() -> Mind {
     Mind {
         pose: Pose { pace: 0m/s, side: 0m/s, spin: 0rad/s, neck: 0rad, nose: 0rad, yaw: 0rad, roll: 0rad },
+        posture: UPRIGHT,
+        dancing: false,
         act: Act.None,
         act_time: 0s,
         turn_time: 0s,
@@ -94,7 +101,19 @@ fn length_of(act: Act) -> s {
         Act.Bow => 2.4s
         Act.Dance => BEAT * 12.0
         Act.Pushed => 2.2s
+        Act.Wave => 2.6s
+        Act.Surprise => 2.4s
+        Act.Doze => 13s
+        Act.KickLeft => KICK + 300ms
+        Act.KickRight => KICK + 300ms
     }
+}
+
+fn Act.is_kick(self) -> bool { self == Act.KickLeft || self == Act.KickRight }
+
+// It stands still before it begins one of these.
+fn Act.needs_rest(self) -> bool {
+    self == Act.Hop || self == Act.Bow || self == Act.Surprise || self == Act.Doze || self.is_kick()
 }
 
 fn Mind.start(mut self, act: Act) {
@@ -129,12 +148,23 @@ fn Mind.hops(self) -> s? {
     if self.act == Act.Hop && self.act_time > 0s { self.act_time } else { none }
 }
 
+// The same for a kick.
+fn Mind.kicks(self) -> s? {
+    if self.act.is_kick() && self.act_time > 0s { self.act_time } else { none }
+}
+
+// Its body follows a posture now, and sway.net has the legs.
+fn Mind.sways(self) -> bool {
+    self.dancing || self.posture.bent() || ((self.act == Act.Surprise || self.act == Act.Doze) && self.act_time > 0s)
+}
+
 // Somebody pushed it. `lean` is how far it tips to its left, from -1 to 1. In
 // its own walk that stays under 0.19, and standing it hardly tips at all.
 fn Mind.shoved(mut self, body: Footing, lean: float) {
-    let usual = if body.going { 0.21 } else { 0.1 }
-    if body.down || self.act == Act.Pushed || self.hops() != none || abs(lean) < usual { return }
-    self.from_left = lean < 0.0     // it tips away from the push
+    let usual = if body.going { 0.21 } else if self.sways() { 0.2 } else { 0.1 }
+    let more = lean + sin(self.posture.tip)     // than it tips by itself
+    if body.down || self.act == Act.Pushed || self.hops() != none || self.kicks() != none || abs(more) < usual { return }
+    self.from_left = more < 0.0     // it tips away from the push
     self.start(Act.Pushed)
 }
 
@@ -164,23 +194,81 @@ fn steps(t: s) -> Steps {
     Steps { side: 0m/s, spin: 0rad/s }
 }
 
-// One round: from what is asked to how it holds itself.
-fn Mind.step(mut self, mut body: Footing, forward: m/s, left: m/s, turn: rad/s, dt: s) {
+// How it holds itself on a beat of the music: a bounce, side to side, twists,
+// and down low, eight beats each. The head goes along.
+struct Groove {
+    posture: Posture
+    neck: rad
+    nose: rad
+    yaw: rad
+    roll: rad
+}
+
+fn groove(beat: float) -> Groove {
+    let part = int(beat / 8.0) % 4
+    let on = 0.5 + 0.5 * cos(beat * 1rev)       // 1 on the beat, 0 between two
+    let side = cos(beat * 0.5rev)               // 1 on one beat, -1 on the next
+    var p = Posture { crouch: 0.1rad + 0.75rad * on, tip: 0rad, bow: 0rad, twist: 0rad }
+    var g = Groove { posture: p, neck: 0rad, nose: 0.4rad * (on - 0.5), yaw: 0rad, roll: 0rad }
+    match part {
+        0 => {}
+        1 => {
+            p.tip = 0.13rad * side
+            g.roll = -0.28rad * side
+            g.neck = 0.12rad * (on - 0.5)
+        }
+        2 => {
+            p.twist = 0.26rad * side
+            p.crouch = 0.15rad + 0.4rad * on
+            g.yaw = -0.85rad * side
+            g.nose = -0.1rad
+        }
+        _ => {
+            // down on four beats and up again on the next four
+            let low = 1.0 - abs(beat % 8.0 - 4.0) / 4.0
+            p.crouch = 0.1rad + 0.7rad * low + 0.35rad * on
+            p.bow = 0.12rad * low
+            p.tip = 0.1rad * side
+            g.neck = -0.2rad * low
+            g.roll = 0.26rad * side
+        }
+    }
+    g.posture = p
+    g
+}
+
+// How deep it sleeps, from 0 to 1. It nods off, starts up once, and nods off
+// again before it wakes.
+fn drowsy(t: s) -> float {
+    if t < 6.5s { return smooth(t / 4.5s) }
+    if t < 8s { return 1.0 - 0.75 * smooth((t - 6.5s) / 180ms) }
+    if t < 12.4s { return 0.25 + 0.75 * smooth((t - 8s) / 2s) }
+    1.0 - smooth((t - 12.4s) / 300ms)
+}
+
+// One round: from what is asked to how it holds itself. `beat` counts the
+// beats of the music, as long as there is some.
+fn Mind.step(mut self, mut body: Footing, forward: m/s, left: m/s, turn: rad/s, beat: float?, dt: s) {
+    let wanted = abs(forward) > 1cm/s || abs(left) > 1cm/s || abs(turn) > 0.05rad/s
+    if wanted && self.act == Act.Doze { self.start(Act.None) }
+    let heard = beat else -1.0
+    self.dancing = heard >= 0.0 && !wanted && !body.down && self.act == Act.None && self.still_time > 500ms
     if self.act == Act.Dance {
         let feet = steps(self.act_time)
-        self.moves(mut body, 0m/s, feet.side, feet.spin, dt)
+        self.moves(mut body, 0m/s, feet.side, feet.spin, heard, dt)
     } else {
-        self.moves(mut body, forward, left, turn, dt)
+        self.moves(mut body, forward, left, turn, heard, dt)
     }
 }
 
-fn Mind.moves(mut self, mut body: Footing, forward: m/s, left: m/s, turn: rad/s, dt: s) {
+fn Mind.moves(mut self, mut body: Footing, forward: m/s, left: m/s, turn: rad/s, beat: float, dt: s) {
     let wanted = abs(forward) > 1cm/s || abs(left) > 1cm/s || abs(turn) > 0.05rad/s
-    self.idle_time = if wanted || self.act != Act.None { 0s } else { self.idle_time + dt }
+    self.idle_time = if wanted || self.dancing || self.act != Act.None { 0s } else { self.idle_time + dt }
     self.turn_time = if abs(turn) > 0.05rad/s { self.turn_time + dt } else { 0s }
 
-    // it stands still for a hop and a bow, and while it looks at who pushed it
-    let stays = self.act == Act.Pushed || self.act == Act.Hop || self.act == Act.Bow
+    // it stands still for these, while it looks at who pushed it, and until its
+    // body is upright again
+    let stays = self.act == Act.Pushed || self.act.needs_rest() || self.posture.bent()
     if wanted && !stays { body.go() } else { body.halt() }
     let walks = body.going
     // the head goes first, and the body follows
@@ -196,6 +284,15 @@ fn Mind.moves(mut self, mut body: Footing, forward: m/s, left: m/s, turn: rad/s,
     var nose = 0rad
     var yaw = turn * 0.7s + left * 1.5rad / 1m/s
     var roll = 0rad
+    var body_goal = UPRIGHT
+    if self.dancing {
+        let g = groove(beat)
+        body_goal = g.posture
+        neck = g.neck
+        nose = g.nose
+        yaw = g.yaw
+        roll = g.roll
+    }
     if !wanted && self.idle_time > 1.5s {
         self.glance_time -= dt
         if self.glance_time <= 0s {
@@ -245,13 +342,50 @@ fn Mind.moves(mut self, mut body: Footing, forward: m/s, left: m/s, turn: rad/s,
                     yaw = 0rad
                 }
             }
+            Act.Wave => {
+                // the head goes over from side to side, as a hand would
+                let over = sin(t / 0.62s * 1rev)
+                roll = 0.27rad * fade * over
+                yaw = -0.3rad * fade * over
+                neck = -0.2rad * fade
+                nose = -0.1rad * fade
+            }
+            Act.Surprise => {
+                yaw = 0rad
+                if t > 0s && t < 1s {
+                    // back and down, and then it freezes
+                    body_goal = Posture { crouch: 0.6rad, tip: 0rad, bow: -0.16rad, twist: 0rad }
+                    neck = -0.3rad
+                    nose = -0.3rad
+                } else if t >= 1s && t < 2.1s {
+                    // what was that?
+                    body_goal = Posture { crouch: 0.2rad, tip: 0rad, bow: 0.14rad, twist: 0rad }
+                    neck = 0.1rad
+                    roll = 0.26rad
+                }
+            }
+            Act.Doze => {
+                let deep = drowsy(t)
+                let breath = sin(t / 3.4s * 1rev) * deep
+                body_goal = Posture { crouch: 1.15rad * deep + 0.07rad * breath, tip: 0rad, bow: 0.1rad * deep, twist: 0rad }
+                neck = 0.33rad * deep
+                nose = 0.4rad * deep + 0.03rad * breath
+                yaw = 0.15rad * deep
+                roll = 0.12rad * deep
+            }
+            Act.KickLeft => { yaw = 0rad }
+            Act.KickRight => { yaw = 0rad }
             Act.None => {}
         }
-        let waits = (self.act == Act.Hop || self.act == Act.Bow) && self.still_time < 500ms
+        let waits = self.act.needs_rest() && (self.still_time < 500ms || (self.act_time <= 0s && self.posture.bent()))
         if !waits { self.act_time += dt }
         if self.act_time >= length_of(self.act) {
-            // a dance ends with a hop
-            self.start(if self.act == Act.Dance { Act.Hop } else { Act.None })
+            // a dance ends with a hop, and it shakes off its sleep
+            self.start(match self.act {
+                Act.Dance => Act.Hop
+                Act.Doze => Act.Shake
+                _ => Act.None
+            })
         }
     }
     // down on the floor the head keeps out of the way
@@ -261,31 +395,40 @@ fn Mind.moves(mut self, mut body: Footing, forward: m/s, left: m/s, turn: rad/s,
         yaw = 0rad
         roll = 0rad
     }
-    let quick = if self.act == Act.None { 0.14 } else { 0.35 }
+    let quick = if self.act == Act.None && !self.dancing { 0.14 } else { 0.35 }
     self.pose.neck += (neck - self.pose.neck) * quick
     self.pose.nose += (nose - self.pose.nose) * quick
     self.pose.yaw += (max(-1.2rad, min(1.2rad, yaw)) - self.pose.yaw) * quick
     self.pose.roll += (roll - self.pose.roll) * quick
+    if body.down {
+        self.posture = UPRIGHT
+        return
+    }
+    let soon = if self.dancing || self.act == Act.Surprise { 0.35 } else { 0.15 }
+    self.posture.crouch += (Crouch.clamp(body_goal.crouch) - self.posture.crouch) * soon
+    self.posture.tip += (Tip.clamp(body_goal.tip) - self.posture.tip) * soon
+    self.posture.bow += (Bend.clamp(body_goal.bow) - self.posture.bow) * soon
+    self.posture.twist += (Twist.clamp(body_goal.twist) - self.posture.twist) * soon
 }
 
 test "the head turns before the body" {
     var mind = new_mind()
     var body = Footing()
-    for _ in 0..15 { mind.step(mut body, 0m/s, 0m/s, 0.8rad/s, 20ms) }
+    for _ in 0..15 { mind.step(mut body, 0m/s, 0m/s, 0.8rad/s, none, 20ms) }
     assert mind.pose.yaw > 0.4rad
     assert mind.pose.spin == 0rad/s
-    for _ in 0..40 { mind.step(mut body, 0m/s, 0m/s, 0.8rad/s, 20ms) }
+    for _ in 0..40 { mind.step(mut body, 0m/s, 0m/s, 0.8rad/s, none, 20ms) }
     assert mind.pose.spin > 0.7rad/s
 }
 
 test "it doesn't walk while it is down, and shakes its head when it is up" {
     var mind = new_mind()
     var body = Footing()
-    for _ in 0..50 { mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, 20ms) }
+    for _ in 0..50 { mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, none, 20ms) }
     assert body.going && mind.pose.pace > 0.25m/s
     for _ in 0..6 { mind.balance(mut body, 0.1, 20ms) }
     assert body.down
-    for _ in 0..100 { mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, 20ms) }
+    for _ in 0..100 { mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, none, 20ms) }
     assert !body.going && mind.pose.pace < 1mm/s
     for _ in 0..61 { mind.balance(mut body, 0.99, 20ms) }
     assert !body.down && mind.act == Act.Shake
@@ -301,15 +444,15 @@ test "a wobble is no fall" {
 test "it looks to the side it was pushed from, and stops for it" {
     var mind = new_mind()
     var body = Footing()
-    for _ in 0..50 { mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, 20ms) }
+    for _ in 0..50 { mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, none, 20ms) }
     mind.shoved(body, 0.12)
     assert mind.act == Act.None
     mind.shoved(body, -0.25)
-    for _ in 0..25 { mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, 20ms) }
+    for _ in 0..25 { mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, none, 20ms) }
     assert abs(mind.pose.yaw) < 1deg
-    for _ in 0..40 { mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, 20ms) }
+    for _ in 0..40 { mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, none, 20ms) }
     assert mind.pose.yaw > 0.9rad && mind.pose.pace < 1cm/s
-    for _ in 0..100 { mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, 20ms) }
+    for _ in 0..100 { mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, none, 20ms) }
     assert mind.pose.pace > 0.25m/s && abs(mind.pose.yaw) < 1deg
 }
 
@@ -319,7 +462,7 @@ test "it looks around when nobody wants anything, and never too far" {
     var left = 0rad
     var right = 0rad
     for _ in 0..3000 {
-        mind.step(mut body, 0m/s, 0m/s, 0rad/s, 20ms)
+        mind.step(mut body, 0m/s, 0m/s, 0rad/s, none, 20ms)
         left = max(left, mind.pose.yaw)
         right = min(right, mind.pose.yaw)
     }
@@ -331,11 +474,11 @@ test "it looks around when nobody wants anything, and never too far" {
 test "it stops for a hop, hops once, and walks on" {
     var mind = new_mind()
     var body = Footing()
-    for _ in 0..50 { mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, 20ms) }
+    for _ in 0..50 { mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, none, 20ms) }
     mind.start(Act.Hop)
     var rounds = 0
     for _ in 0..200 {
-        mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, 20ms)
+        mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, none, 20ms)
         if mind.hops() != none {
             rounds += 1
             assert !mind.pose.goes()
@@ -353,7 +496,7 @@ test "it stays on its course though its feet pull it to one side" {
     var faces = 0rad
     var turned = 0rad/s
     for _ in 0..500 {
-        mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, 20ms)
+        mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, none, 20ms)
         turned = mind.steers(turned, 20ms) + (if body.going { 0.25rad/s } else { 0rad/s })
         faces += turned * 20ms
     }
@@ -368,7 +511,7 @@ test "a dance goes both ways, ends with a hop, and leaves it standing" {
     var faces = 0rad
     var hopped = false
     for _ in 0..500 {
-        mind.step(mut body, 0m/s, 0m/s, 0rad/s, 20ms)
+        mind.step(mut body, 0m/s, 0m/s, 0rad/s, none, 20ms)
         side += mind.pose.side * 20ms
         faces += mind.pose.spin * 20ms
         if mind.hops() != none { hopped = true }
@@ -382,8 +525,71 @@ test "it bows standing still, and a fall ends the bow" {
     var mind = new_mind()
     var body = Footing()
     mind.start(Act.Bow)
-    for _ in 0..70 { mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, 20ms) }
+    for _ in 0..70 { mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, none, 20ms) }
     assert mind.pose.nose > 0.3rad && !mind.pose.goes()
     for _ in 0..6 { mind.balance(mut body, 0.1, 20ms) }
     assert body.down && mind.act == Act.None
+}
+
+test "it dances on the beat, stops when somebody wants a walk, and goes on after it" {
+    var mind = new_mind()
+    var body = Footing()
+    var deepest = 0rad
+    for i in 0..1000 {
+        mind.step(mut body, 0m/s, 0m/s, 0rad/s, float(i) * 0.04, 20ms)
+        deepest = max(deepest, mind.posture.crouch)
+        assert !mind.pose.goes() && mind.posture.crouch <= 1.2rad
+    }
+    assert mind.dancing && mind.sways() && deepest > 0.7rad
+    for i in 0..60 { mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, float(i) * 0.04, 20ms) }
+    assert !mind.sways() && mind.pose.pace > 0.2m/s
+    for i in 0..100 { mind.step(mut body, 0m/s, 0m/s, 0rad/s, float(i) * 0.04, 20ms) }
+    assert mind.dancing
+    for _ in 0..60 { mind.step(mut body, 0m/s, 0m/s, 0rad/s, none, 20ms) }
+    assert !mind.dancing && !mind.sways()
+}
+
+test "it never walks with a bent body" {
+    var mind = new_mind()
+    var body = Footing()
+    for i in 0..3000 {
+        let asks = if (i / 70) % 2 == 0 { 0.3m/s } else { 0m/s }
+        if i % 500 == 90 { mind.start(Act.Surprise) }
+        if i % 500 == 320 { mind.start(Act.Doze) }
+        mind.step(mut body, asks, 0m/s, 0rad/s, float(i) * 0.04, 20ms)
+        assert !(body.going && mind.posture.bent())
+    }
+}
+
+test "it dozes off, and somebody who wants a walk wakes it" {
+    var mind = new_mind()
+    var body = Footing()
+    for _ in 0..40 { mind.step(mut body, 0m/s, 0m/s, 0rad/s, none, 20ms) }
+    mind.start(Act.Doze)
+    for _ in 0..280 { mind.step(mut body, 0m/s, 0m/s, 0rad/s, none, 20ms) }
+    assert mind.posture.crouch > 1rad && mind.pose.nose > 0.3rad
+    for _ in 0..90 { mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, none, 20ms) }
+    assert mind.act == Act.None && !mind.posture.bent() && mind.pose.pace > 0.25m/s
+    mind.start(Act.Doze)
+    for _ in 0..800 { mind.step(mut body, 0m/s, 0m/s, 0rad/s, none, 20ms) }
+    assert mind.act == Act.None && !mind.posture.bent()
+}
+
+test "it stops for a kick, kicks once, and a tip is no push" {
+    var mind = new_mind()
+    var body = Footing()
+    for _ in 0..50 { mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, none, 20ms) }
+    mind.start(Act.KickLeft)
+    var rounds = 0
+    for _ in 0..200 {
+        mind.step(mut body, 0.3m/s, 0m/s, 0rad/s, none, 20ms)
+        if mind.kicks() != none {
+            rounds += 1
+            assert !mind.pose.goes()
+            mind.shoved(body, 0.42)
+            assert mind.act != Act.Pushed
+        }
+    }
+    assert float(rounds) * 20ms > KICK && float(rounds) * 20ms < KICK + 400ms
+    assert mind.act == Act.None && mind.pose.pace > 0.25m/s
 }

@@ -304,8 +304,13 @@ class Page(BaseHTTPRequestHandler):
                 return self.answer(200, {})
             if path == "/act":
                 act = int(asked["act"])
-                assert 1 <= act <= 6
+                assert 1 <= act <= 11
                 self.star.tell(f"act {act}")
+                return self.answer(200, {})
+            if path == "/beat":     # of the music that the page plays, or -1 when it stopped
+                beat, pace = float(asked["beat"]), float(asked["pace"])
+                assert -1 <= beat < 1e6 and 60 <= pace <= 160
+                self.star.tell(f"beat {beat:.3f} {pace:.2f}")
                 return self.answer(200, {})
         except (KeyError, TypeError, ValueError, AssertionError):
             return self.answer(400, {"error": "not understood"})

@@ -132,6 +132,7 @@ class Gait:
     na, n_obs, n_priv = 14, 61, 61 + 10
     WHOLE = False
     SPREAD = 1.0        # how far the robots may be from the model
+    LOSS = 0.01, 0.09   # friction in the servos, Nm
 
     def __init__(self, n=2048, threads=6, seed=0, variants=96, calm=False):
         self.n, self.rng, self.calm = n, np.random.default_rng(seed), calm
@@ -154,7 +155,7 @@ class Gait:
             k.body_ipos[head] = m.body_ipos[head] + r.uniform(-0.004, 0.004, 3)
             trunk = m.body("trunk_base").id
             k.body_ipos[trunk] = m.body_ipos[trunk] + r.uniform(-0.004, 0.004, 3)
-            k.dof_frictionloss[self.dof] = near(0.01, 0.09, 0.03) * r.uniform(0.8, 1.2, 14)
+            k.dof_frictionloss[self.dof] = near(*self.LOSS, 0.03) * r.uniform(0.8, 1.2, 14)
             k.dof_damping[self.dof] = KD * near(0.85, 1.2, size=14)
             g = KP * near(0.85, 1.1) * near(0.95, 1.05, size=14)
             k.actuator_gainprm[:, 0], k.actuator_biasprm[:, 1] = g, -g

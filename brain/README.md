@@ -5,8 +5,10 @@ Written in [Dyno](https://github.com/dyno-lang/dyno). It reads the joints and th
 | File | |
 |---|---|
 | `star.dy` | the whole program |
-| `mind.dy` | the character: head first when it turns, looks around, looks at who pushed it, keeps its course, bows, dances, gets up |
+| `mind.dy` | the character: head first when it turns, looks around, looks at who pushed it, keeps its course, bows, dances to a beat, waves with its head, is surprised, dozes off, gets up |
 | `hop.dy` | the hop: four poses, and `hop.net` keeps its balance through them |
+| `kick.dy` | the kick with either foot: five poses, and `kick.net` keeps it on the other foot |
+| `sway.dy` | the body as a posture: how far it crouches, tips, bows and twists. `sway.net` does the rest |
 | `robot.dy` | the joints, their end stops, and the rules every command has to pass |
 | `net.dy` | works out a network, without a library |
 | `feel.dy` | what a network is given |
@@ -18,12 +20,15 @@ Written in [Dyno](https://github.com/dyno-lang/dyno). It reads the joints and th
 | `upright.net` | the upright walk |
 | `rise.net` | getting up |
 | `hop.net` | balance during the hop |
-| `walking.net`, `standing.net` | an earlier walk on bent legs and an earlier way of getting up. The training of the first three began with these |
+| `kick.net` | balance during the kick |
+| `sway.net` | a body that follows a posture, for the dance to music, the surprise and the doze |
+| `walking.net`, `standing.net` | an earlier walk on bent legs and an earlier way of getting up. The training of the others began with these |
 
 How they were trained is in [`gait/`](../gait).
 
 ```bash
 uv run python brain/story.py --dyno dyno       # Microstar through 40 seconds of things that happen
+uv run python brain/story.py --dyno dyno --moves   # a wave, a surprise, two kicks at a ball, a dance to a beat and a doze
 uv run python brain/trials.py --dyno dyno      # each thing it can do, 12 times
 dyno test brain/mind.dy                        # the rules and the character, without a simulator
 ```
@@ -37,7 +42,10 @@ dyno test brain/mind.dy                        # the rules and the character, wi
 | walking forward, back, sideways, turning, round a bend, standing | fell 1 of 72 |
 | hop, both feet 17 mm off the floor | fell 0 of 12, two hops in each |
 | bow | fell 0 of 12 |
-| dance, with a hop at its end | fell 0 of 12 |
+| dance with steps, and a hop at its end | fell 0 of 12 |
+| dance to music, 76 to 150 beats a minute, with a shove of 0.25 m/s in it | fell 0 of 12 |
+| wave, surprise, doze | fell 0 of 36 |
+| kick at a ball of 70 mm and 15 g that lies up to 12 mm off its place | fell 0 of 24, and the ball rolls 2 m, 5.5 degrees off to a side |
 | knocked over | stood again 12 of 12, after 0.7 s |
 | dropped on the floor any way round | stood 12 of 12, after 0.8 s |
 

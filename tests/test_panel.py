@@ -79,9 +79,19 @@ def test_only_so_fast_and_only_known_moves(ask):
     cookie = ask("/password", {"password": WORD})[1]
     assert ask("/go", {"forward": 50, "left": -50, "turn": 0.5}, cookie)[0] == 200
     assert ask.robot.told == ["go 0.300 -0.100 0.500"]
-    for bad in ({"act": 0}, {"act": 7}, {"act": "4; stop"}, {}):
+    for bad in ({"act": 0}, {"act": 12}, {"act": "4; stop"}, {}):
         assert ask("/act", bad, cookie)[0] == 400
     assert ask("/go", {"forward": float("nan"), "left": 0, "turn": 0}, cookie)[0] == 400
+
+
+def test_the_beat_of_the_music(ask):
+    assert ask("/beat", {"beat": 3, "pace": 110})[0] == 401
+    cookie = ask("/password", {"password": WORD})[1]
+    assert ask("/beat", {"beat": 3.25, "pace": 110}, cookie)[0] == 200
+    assert ask("/beat", {"beat": -1, "pace": 110}, cookie)[0] == 200
+    assert ask.robot.told == ["beat 3.250 110.00", "beat -1.000 110.00"]
+    for bad in ({"beat": 3, "pace": 900}, {"beat": float("nan"), "pace": 110}, {"beat": 3}, {"beat": "x", "pace": 110}):
+        assert ask("/beat", bad, cookie)[0] == 400
 
 
 def test_guessing_is_slowed_down(ask):

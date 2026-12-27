@@ -19,6 +19,7 @@
     <div><dt>Battery</dt><dd id="battery"></dd></div>
     <div><dt>Warmest servo</dt><dd id="heat"></dd></div>
   </dl>
+  <label id="own" class="plain" hidden>Own song<input id="song" type="file" accept="audio/*"></label>
   <button id="leave" class="plain" hidden>Sign out</button>
 </header>
 
@@ -47,10 +48,16 @@
   <section class="acts" aria-label="Moves">
     <button data-act="4"><kbd>J</kbd>Hop</button>
     <button data-act="5"><kbd>B</kbd>Bow</button>
-    <button data-act="6"><kbd>X</kbd>Dance</button>
+    <button data-act="10"><kbd>K</kbd>Kick left</button>
+    <button data-act="11"><kbd>L</kbd>Kick right</button>
     <button data-act="1"><kbd>1</kbd>Nod</button>
     <button data-act="2"><kbd>2</kbd>Shake</button>
     <button data-act="3"><kbd>3</kbd>Tilt</button>
+    <button data-act="7"><kbd>V</kbd>Wave</button>
+    <button data-act="8"><kbd>O</kbd>Surprise</button>
+    <button data-act="9"><kbd>Z</kbd>Doze</button>
+    <button data-act="6"><kbd>X</kbd>Steps</button>
+    <button id="music" aria-pressed="false"><kbd>M</kbd>Dance</button>
   </section>
 </main>
 </body>

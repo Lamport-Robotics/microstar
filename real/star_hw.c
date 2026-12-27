@@ -566,6 +566,8 @@ static struct termios before;
 static bool raw, asked_before;
 static double want[3], want_until;      // forward m/s, left m/s, turn rad/s
 static int act;
+static double beat, beat_at, beat_pace, beat_until;    // of the music: how many, when that was, beats a second
+#define AHEAD 0.1       // the servos are that late
 
 static void as_before(void) {
     if (raw) tcsetattr(0, TCSANOW, &before);
@@ -596,18 +598,35 @@ static void steer(void) {
         if (c == 'j') act = 4;
         if (c == 'b') act = 5;
         if (c == 'x') act = 6;
+        if (c == 'v') act = 7;
+        if (c == 'o') act = 8;
+        if (c == 'z') act = 9;
+        if (c == 'k') act = 10;
+        if (c == 'l') act = 11;
+        if (c == 'm') {                     // beats without a sound, twelve seconds of them
+            beat = 0, beat_at = now(), beat_pace = 2, beat_until = beat_at + 12;
+        }
     }
-    // from the panel: "go forward left turn" or "act number"
+    // from the panel: "go forward left turn", "act number" or "beat number per-minute"
     char m[128];
     for (ssize_t n; talk >= 0 && (n = recv(talk, m, sizeof m - 1, MSG_DONTWAIT)) > 0;) {
-        double v[3];
+        double v[3], n1, pace;
         int what;
         m[n] = 0;
         if (sscanf(m, "go %lf %lf %lf", v, v + 1, v + 2) == 3 && isfinite(v[0] + v[1] + v[2])) {
             memcpy(want, v, sizeof want);
             want_until = now() + 0.4;       // the panel says it again as long as a key is down
-        } else if (sscanf(m, "act %d", &what) == 1 && what >= 1 && what <= 6) {
+        } else if (sscanf(m, "act %d", &what) == 1 && what >= 1 && what <= 11) {
             act = what;
+        } else if (sscanf(m, "beat %lf %lf", &n1, &pace) == 2 && isfinite(n1 + pace)) {
+            if (n1 < 0 || pace < 60 || pace > 160) {
+                beat_until = 0;
+                continue;
+            }
+            // one that comes a little early or late on its way shouldn't make it jerk
+            double t = now(), due = beat + (t - beat_at) * beat_pace;
+            beat = t < beat_until && fabs(n1 - due) < 0.4 ? due + (n1 - due) * 0.25 : n1;
+            beat_at = t, beat_pace = pace / 60, beat_until = t + 1.5;       // the page says it twice a second
         }
     }
 }
@@ -627,5 +646,13 @@ bool ask_act(int64_t *out) {
     if (!act) return false;
     *out = act;
     act = 0;
+    return true;
+}
+
+bool ask_beat(double *out) {
+    steer();
+    double t = now();
+    if (t >= beat_until) return false;
+    *out = beat + (t + AHEAD - beat_at) * beat_pace;
     return true;
 }

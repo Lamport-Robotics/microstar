@@ -1,4 +1,6 @@
 import { Body } from "./body.js";
+import { beats, count } from "./beat.js";
+import { PACE, tune } from "./tune.js";
 
 const $ = id => document.getElementById(id);
 const post = (path, body = {}) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -13,7 +15,7 @@ const SAY = {
 };
 // forward m/s, left m/s, turn rad/s
 const GO = { W: [.25, 0, 0], S: [-.1, 0, 0], Q: [0, .08, 0], E: [0, -.08, 0], A: [0, 0, .8], D: [0, 0, -.8] };
-const ACT = { J: 4, B: 5, X: 6, 1: 1, 2: 2, 3: 3 };
+const ACT = { J: 4, B: 5, X: 6, 1: 1, 2: 2, 3: 3, V: 7, O: 8, Z: 9, K: 10, L: 11 };
 
 let mode = "closed", feed = null, body = null;
 try { body = new Body($("stage")); } catch (e) { console.error(e); }
@@ -50,7 +52,7 @@ $("door").onsubmit = async e => {
 $("leave").onclick = async () => { await post("/logout"); location.reload(); };
 
 function open() {
-  $("desk").hidden = $("health").hidden = $("leave").hidden = false;
+  $("desk").hidden = $("health").hidden = $("leave").hidden = $("own").hidden = false;
   body?.wake();
   show({ mode: "away", note: "" });
   feed = new EventSource("/state");
@@ -88,8 +90,8 @@ function show(s) {
   const up = mode === "up" || mode === "rising";
   $("main").textContent = up || mode === "sitting" ? "Sit down" : "Stand up";
   $("main").disabled = !(up || mode === "resting");
-  for (const b of document.querySelectorAll("[data-go], [data-act]")) b.disabled = mode !== "up";
-  if (mode !== "up") let_go();
+  for (const b of document.querySelectorAll("[data-go], [data-act], #music")) b.disabled = mode !== "up";
+  if (mode !== "up") { let_go(); quiet(); }
 }
 
 // ---- the desk
@@ -126,6 +128,78 @@ function act(k) {
   setTimeout(() => b.classList.remove("on"), 160);
 }
 
+// ---- music: the page plays it and says which beat it is on
+
+let sound = null, playing = null, song = null, asked = 0;
+
+async function play() {
+  if (mode !== "up") return;
+  const mine = ++asked;
+  sound ??= new AudioContext();
+  await sound.resume();
+  if (!song) {
+    const x = tune(sound.sampleRate), b = sound.createBuffer(1, x.length, sound.sampleRate);
+    b.copyToChannel(x, 0);
+    song = { buffer: b, own: false };
+  }
+  if (mine !== asked || mode !== "up") return;
+  const node = sound.createBufferSource();
+  node.buffer = song.buffer;
+  node.loop = !song.own;
+  node.connect(sound.destination);
+  node.onended = () => playing?.node === node && quiet();
+  const from = sound.currentTime + .05;
+  node.start(from);
+  playing = { node, from, timer: setInterval(tell_beat, 400) };
+  $("music").classList.add("on");
+  $("music").setAttribute("aria-pressed", "true");
+  tell_beat();
+}
+
+function tell_beat() {
+  const t = sound.currentTime - playing.from - (sound.outputLatency || sound.baseLatency || 0);     // what is heard now
+  const { beat, pace } = song.own ? count(song.times, t) : { beat: t * PACE / 60, pace: PACE };
+  if (pace >= 60 && pace <= 160) post("/beat", { beat: Math.max(0, beat), pace }).catch(() => {});
+}
+
+function quiet() {
+  asked++;
+  if (!playing) return;
+  clearInterval(playing.timer);
+  const { node } = playing;
+  playing = null;
+  node.stop();
+  $("music").classList.remove("on");
+  $("music").setAttribute("aria-pressed", "false");
+  post("/beat", { beat: -1, pace: PACE }).catch(() => {});
+}
+
+const music = () => playing ? quiet() : play().catch(console.error);
+$("music").onclick = music;
+
+$("song").onchange = async () => {
+  const file = $("song").files[0];
+  $("song").value = "";
+  if (!file) return;
+  quiet();
+  const label = $("own").firstChild;
+  label.data = "Listening to it";
+  try {
+    sound ??= new AudioContext();
+    const buffer = await sound.decodeAudioData(await file.arrayBuffer());
+    const mono = buffer.getChannelData(0).slice();
+    for (let c = 1; c < buffer.numberOfChannels; c++) buffer.getChannelData(c).forEach((v, i) => mono[i] += v);
+    const times = beats(mono, buffer.sampleRate);
+    if (times.length < 8) throw new Error("no beat");
+    song = { buffer, own: true, times };
+    label.data = "Own song";
+    play();
+  } catch (e) {
+    label.data = e.message === "no beat" ? "No beat in that one" : "That is no song";
+    setTimeout(() => label.data = "Own song", 3000);
+  }
+};
+
 function power() {
   if (mode === "up" || mode === "rising") post("/sit").catch(() => {});
   else if (mode === "resting") post("/stand").catch(() => {});
@@ -145,10 +219,11 @@ addEventListener("keydown", e => {
   const k = name(e);
   if (GO[k]) { e.preventDefault(); press(k, true); }
   else if (ACT[k]) act(ACT[k]);
+  else if (k === "M") music();
   else if (e.code === "Escape" && (mode === "up" || mode === "rising")) power();
 });
 addEventListener("keyup", e => { const k = name(e); if (GO[k]) press(k, false); if (e.key === "Meta") let_go(); });
 addEventListener("blur", let_go);
-document.addEventListener("visibilitychange", () => document.hidden && let_go());
+document.addEventListener("visibilitychange", () => { if (document.hidden) { let_go(); quiet(); } });
 
 knock().catch(() => { $("door").hidden = false; $("wrong").textContent = "Microstar doesn't answer."; });

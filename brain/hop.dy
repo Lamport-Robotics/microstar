@@ -23,6 +23,22 @@ const HIP = -58.32deg
 const KNEE = -58.83deg
 const ANKLE = -0.51deg
 
+// How far a joint is from the standing pose when the robot stands tall.
+fn tall(j: Joint) -> rad {
+    let goal = match j {
+        Joint.LeftHipPitch => HIP
+        Joint.LeftKnee => KNEE
+        Joint.LeftAnkle => ANKLE
+        Joint.RightHipPitch => -HIP
+        Joint.RightKnee => -KNEE
+        Joint.RightAnkle => -ANKLE
+        Joint.NeckPitch => 0rad
+        Joint.HeadPitch => 0rad
+        _ => stand(j)
+    }
+    goal - stand(j)
+}
+
 fn smooth(x: float) -> float {
     let u = max(0.0, min(1.0, x))
     u * u * (3.0 - 2.0 * u)

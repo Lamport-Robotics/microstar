@@ -8,6 +8,9 @@ What it does:
 
 - walks upright, forward, back, sideways and round a bend
 - hops, bows and dances: steps to both sides in time with its head, a turn each way, and a hop at the end
+- dances to music on the beat, its own tune or a song of yours
+- kicks a ball with either foot
+- waves with its head, is surprised, and dozes off when you tell it to
 - keeps its course: it feels how far it really turned and makes up for the rest
 - gets up by itself from any side it falls on
 - looks where it is about to turn, looks around when nothing happens, looks at who pushed it, nods, shakes and tilts its head
@@ -19,7 +22,7 @@ All of this is tested in simulation. It has not run on a real robot yet.
 | Folder | |
 |---|---|
 | [`brain/`](brain) | the program, in Dyno, with its networks and tests |
-| [`gait/`](gait) | how the walk, the hop and the getting up were trained, on a Mac without a GPU |
+| [`gait/`](gait) | how the walk and the other moves were trained, on a Mac without a GPU |
 | [`real/`](real) | the servos, the balance sensor and the browser page that steers the real robot |
 | [`head/`](head) | the head, ready to print |
 | `src/microstar/` | the robot model, a simulator in the browser and training tasks for a GPU |

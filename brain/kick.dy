@@ -1,0 +1,109 @@
+// The kick: five poses, one after the other. kick.net keeps it on the other
+// foot. The ball lies in front of the toes of the foot that kicks.
+
+use robot
+use hop
+
+struct Swing {
+    fold: rad       // the knee of the leg that kicks
+    lean: rad       // its foot in front of the hip
+    toes: rad       // up
+    other: rad      // the knee of the leg it stands on
+    rest: rad       // the foot of that leg in front of the hip
+    tip: rad        // of the trunk, over the leg it stands on
+    lasts: s
+}
+
+const OVER = 360ms
+const SWING_BACK = 200ms
+const STRIKE = 130ms
+const FOLDS = 140ms
+const DOWN_AGAIN = 200ms
+const STANDS_UP = 450ms
+const KICK = OVER + SWING_BACK + STRIKE + FOLDS + DOWN_AGAIN + STANDS_UP
+
+fn swing(k: int) -> Swing {
+    match k {
+        0 => Swing { fold: 0.05rad, lean: 0rad, toes: 0rad, other: 0.6rad, rest: 0rad, tip: 0.13rad, lasts: OVER }
+        1 => Swing { fold: 0.9rad, lean: -0.36rad, toes: 0rad, other: 0.25rad, rest: 0rad, tip: 0.13rad, lasts: SWING_BACK }
+        2 => Swing { fold: 0.45rad, lean: 0.6rad, toes: 0.05rad, other: 0.2rad, rest: 0.03rad, tip: 0.13rad, lasts: STRIKE }
+        3 => Swing { fold: 0.85rad, lean: 0.2rad, toes: 0.05rad, other: 0.25rad, rest: 0.03rad, tip: 0.13rad, lasts: FOLDS }
+        _ => Swing { fold: 0.1rad, lean: 0rad, toes: 0rad, other: 0.35rad, rest: 0rad, tip: 0.08rad, lasts: DOWN_AGAIN }
+    }
+}
+
+// How far a joint is from standing tall when the left foot kicks.
+fn from_standing(j: Joint, s: Swing) -> rad {
+    match j {
+        Joint.LeftHipRoll => -s.tip
+        Joint.RightHipRoll => -s.tip
+        Joint.LeftHipPitch => s.fold / 2.0 - s.lean
+        Joint.LeftKnee => s.fold
+        Joint.LeftAnkle => s.lean + s.fold / 2.0 - s.toes
+        Joint.RightHipPitch => s.rest - s.other / 2.0
+        Joint.RightKnee => -s.other
+        Joint.RightAnkle => -s.rest - s.other / 2.0
+        _ => 0rad
+    }
+}
+
+// The same joint on the other side.
+fn across(j: Joint) -> Joint {
+    match j {
+        Joint.LeftHipYaw => Joint.RightHipYaw
+        Joint.LeftHipRoll => Joint.RightHipRoll
+        Joint.LeftHipPitch => Joint.RightHipPitch
+        Joint.LeftKnee => Joint.RightKnee
+        Joint.LeftAnkle => Joint.RightAnkle
+        Joint.RightHipYaw => Joint.LeftHipYaw
+        Joint.RightHipRoll => Joint.LeftHipRoll
+        Joint.RightHipPitch => Joint.LeftHipPitch
+        Joint.RightKnee => Joint.LeftKnee
+        Joint.RightAnkle => Joint.LeftAnkle
+        _ => j
+    }
+}
+
+// Where the kick has a joint after `t`, from standing tall.
+fn kick_plan(j: Joint, t: s, with_left: bool) -> rad {
+    if with_left { left_kick(j, t) } else { -left_kick(across(j), t) }
+}
+
+fn left_kick(j: Joint, t: s) -> rad {
+    if t <= 0s || t >= KICK { return 0rad }
+    var began = 0s
+    var last = 0rad
+    for k in 0..5 {
+        let s = swing(k)
+        let there = from_standing(j, s)
+        if t <= began + s.lasts {
+            let share = if k == 0 || k == 4 { 0.6 } else { 0.5 }
+            return last + (there - last) * smooth((t - began) / (s.lasts * share))
+        }
+        began += s.lasts
+        last = there
+    }
+    last * (1.0 - smooth((t - began) / STANDS_UP))
+}
+
+test "a kick begins and ends standing tall, and the other foot does the same" {
+    for j in Joint.all {
+        assert abs(kick_plan(j, 0s, true)) < 0.001rad
+        assert abs(kick_plan(j, KICK - 1ms, true)) < 0.1deg
+        for ms in 0..1470 {
+            let t = float(ms) * 1ms
+            assert kick_plan(j, t, true) == -kick_plan(across(j), t, false)
+        }
+    }
+}
+
+test "the kick never jumps, and no joint is asked past its end stop" {
+    for j in Joint.all {
+        for ms in 0..1490 {
+            let t = float(ms) * 1ms
+            assert abs(kick_plan(j, t + 1ms, true) - kick_plan(j, t, true)) < 0.05rad
+            assert past_end(j, tall(j) + kick_plan(j, t, true)) == 0rad
+            assert past_end(j, tall(j) + kick_plan(j, t, false)) == 0rad
+        }
+    }
+}

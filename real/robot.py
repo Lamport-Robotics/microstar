@@ -32,6 +32,8 @@ MOUNT = np.array([0.5] * 4)
 # seconds after it stands, and what happens
 STORY = [(1.0, "key", "w", 4.0), (5.5, "key", "a", 2.5), (8.5, "key", "x", 0), (17.0, "push", (0, -0.35), 0), (19.0, "key", "w", 3.0),
          (20.5, "knock", (0, 1.6), 0), (25.0, "key", "w", 2.5), (28.5, "key", "b", 0), (31.5, "end", None, 0)]
+# a wave, a surprise, both kicks, twelve seconds of beats, and a doze that a walk ends
+MOVES = [(1.0, "key", "v", 0), (4.5, "key", "o", 0), (8.0, "key", "k", 0), (11.5, "key", "l", 0), (15.0, "key", "m", 0), (28.5, "key", "z", 0), (34.0, "key", "w", 2.5), (38.0, "end", None, 0)]
 
 
 def times(a, b):
@@ -184,6 +186,7 @@ def main():
     p.add_argument("--save")
     p.add_argument("--lying", action="store_true", help="it starts on its back and not standing")
     p.add_argument("--check", action="store_true", help="run check.dy, with every joint moving, and not star.dy")
+    p.add_argument("--moves", action="store_true", help="the moves on the spot, and not the walk")
     p.add_argument("--end", action="store_true", help="only stand and sit down again")
     p.add_argument("--kill", action="store_true", help="end the program with kill -9 while it walks")
     p.add_argument("--panel", action="store_true", help="leave it to the panel in the browser, until Ctrl+C")
@@ -200,12 +203,12 @@ def main():
     tty.setraw(ours)
     robot = Robot(ours, a.lying)
     robot.held = a.check
-    nets = {n: HERE.parent / "brain" / f for n, f in (("walking", "upright.net"), ("rising", "rise.net"), ("hopping", "hop.net"))}
+    nets = {n: HERE.parent / "brain" / f for n, f in (("walking", "upright.net"), ("rising", "rise.net"), ("hopping", "hop.net"), ("swaying", "sway.net"), ("kicking", "kick.net"))}
     if a.panel:
         return beside_panel(robot, out / name, nets, theirs, a.port, "0.0.0.0" if a.wifi else "127.0.0.1")
     star = subprocess.Popen([str(out / name), *(["moving=true"] if a.check else [f"{k}={v}" for k, v in nets.items()])], stdin=stdin, cwd=out,
                             env=dict(os.environ, STAR_PORT=os.ttyname(theirs)))
-    story = [(3.0, "kill", None, 0)] if a.kill else STORY
+    story = [(3.0, "kill", None, 0)] if a.kill else MOVES if a.moves else STORY
     story = [(1.0, "key", "w", 4.0), *story] if a.kill else ([] if a.check else list(story))
     if a.end:
         story = [(1.5, "end", None, 0)]
