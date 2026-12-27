@@ -32,7 +32,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 KEEP = Path(os.environ.get("STAR_HOME", Path.home() / ".microstar")) / "panel.json"
-FAR = (0.3, 0.1, 0.9)       # the most a page may ask for: m/s forward, m/s to the side, rad/s
+FAR = (0.4, 0.1, 0.9)       # the most a page may ask for: m/s forward, m/s to the side, rad/s
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
          ".json": "application/json", ".bin": "application/octet-stream", ".woff2": "font/woff2", ".svg": "image/svg+xml"}
 SAFE = {"Content-Security-Policy": "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",

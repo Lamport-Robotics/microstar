@@ -7,6 +7,7 @@ The program that runs it is written in [Dyno](https://github.com/dyno-lang/dyno)
 What it does:
 
 - walks upright, forward, back, sideways and round a bend
+- runs: between two steps both feet are off the floor
 - hops, bows and dances: steps to both sides in time with its head, a turn each way, and a hop at the end
 - dances to music on the beat, its own tune or a song of yours
 - kicks a ball with either foot

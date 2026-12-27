@@ -1,6 +1,6 @@
 """Run star.dy in the simulator through a list of things that happen to it.
 
-uv run python brain/story.py --dyno path/to/dyno [--moves] [--save run.npz]
+uv run python brain/story.py --dyno path/to/dyno [--moves | --run] [--save run.npz]
 """
 
 import argparse
@@ -21,8 +21,13 @@ MOVES = [
     (0.0, "walk", (0, 0, 0)), (1.5, "act", 7), (5.0, "act", 8), (8.5, "ball", (0.088, 0.043)), (9.5, "act", 10), (14.0, "ball", (0.088, -0.043)),
     (15.0, "act", 11), (19.0, "ball", (-3.0, 0.0)), (19.5, "music", 112), (37.2, "music", 0), (39.5, "act", 9), (55.0, "over", None),
 ]
+# out of a walk into a run, round a bend, and a shove on the way
+RUN = [
+    (0.0, "walk", (0, 0, 0)), (1.5, "walk", (0.25, 0, 0)), (4.0, "walk", (0.4, 0, 0)), (9.0, "walk", (0.36, 0, 0.6)), (12.0, "walk", (0.4, 0, 0)),
+    (13.5, "push", (0, 0.3)), (16.0, "walk", (0.25, 0, 0)), (18.0, "walk", (0, 0, 0)), (20.0, "over", None),
+]
 
-NETS = {"walking": "upright.net", "rising": "rise.net", "hopping": "hop.net", "swaying": "sway.net", "kicking": "kick.net"}
+NETS = {"walking": "upright.net", "running": "run.net", "rising": "rise.net", "hopping": "hop.net", "swaying": "sway.net", "kicking": "kick.net"}
 
 
 class Story:
@@ -94,6 +99,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dyno", default="dyno")
     parser.add_argument("--moves", action="store_true", help="the moves on the spot, and not the walk")
+    parser.add_argument("--run", action="store_true", help="a run out of a walk and back into it")
     parser.add_argument("--save")
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
@@ -106,8 +112,8 @@ if __name__ == "__main__":
     def pose(w):
         joints.append(w.sim.data.qpos.copy())
 
-    story = MOVES if args.moves else STORY
-    w = run(story, args.seed, pose, note, lying=not args.moves, ball=args.moves)
+    story = RUN if args.run else MOVES if args.moves else STORY
+    w = run(story, args.seed, pose, note, lying=not (args.moves or args.run), ball=args.moves)
     log = np.array(log)
     for second in range(0, int(log[-1, 0]) + 1):
         part = log[(log[:, 0] >= second) & (log[:, 0] < second + 1)]

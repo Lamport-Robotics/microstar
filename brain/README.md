@@ -6,6 +6,7 @@ Written in [Dyno](https://github.com/dyno-lang/dyno). It reads the joints and th
 |---|---|
 | `star.dy` | the whole program |
 | `mind.dy` | the character: head first when it turns, looks around, looks at who pushed it, keeps its course, bows, dances to a beat, waves with its head, is surprised, dozes off, gets up |
+| `run.dy` | the run: what the legs do on top of the walk, and `run.net` keeps it on its feet |
 | `hop.dy` | the hop: four poses, and `hop.net` keeps its balance through them |
 | `kick.dy` | the kick with either foot: five poses, and `kick.net` keeps it on the other foot |
 | `sway.dy` | the body as a posture: how far it crouches, tips, bows and twists. `sway.net` does the rest |
@@ -18,6 +19,7 @@ Written in [Dyno](https://github.com/dyno-lang/dyno). It reads the joints and th
 | Network | |
 |---|---|
 | `upright.net` | the upright walk |
+| `run.net` | balance during the run |
 | `rise.net` | getting up |
 | `hop.net` | balance during the hop |
 | `kick.net` | balance during the kick |
@@ -29,6 +31,7 @@ How they were trained is in [`gait/`](../gait).
 ```bash
 uv run python brain/story.py --dyno dyno       # Microstar through 40 seconds of things that happen
 uv run python brain/story.py --dyno dyno --moves   # a wave, a surprise, two kicks at a ball, a dance to a beat and a doze
+uv run python brain/story.py --dyno dyno --run     # a run out of a walk, round a bend, with a shove
 uv run python brain/trials.py --dyno dyno      # each thing it can do, 12 times
 dyno test brain/mind.dy                        # the rules and the character, without a simulator
 ```
@@ -40,6 +43,7 @@ dyno test brain/mind.dy                        # the rules and the character, wi
 | | |
 |---|---|
 | walking forward, back, sideways, turning, round a bend, standing | fell 1 of 72 |
+| running straight on and round a bend, out of a walk and back into it, with a shove of 0.3 m/s | fell 1 of 24 |
 | hop, both feet 17 mm off the floor | fell 0 of 12, two hops in each |
 | bow | fell 0 of 12 |
 | dance with steps, and a hop at its end | fell 0 of 12 |
@@ -50,5 +54,7 @@ dyno test brain/mind.dy                        # the rules and the character, wi
 | dropped on the floor any way round | stood 12 of 12, after 0.8 s |
 
 It walks 0.20 m/s when asked for 0.25, and 0.04 backward when asked for 0.1. Walking straight on it is 4 degrees off its course after 2.5 seconds.
+
+It runs 0.40 m/s, and a quarter of the time both feet are off the floor. It turns less than it is asked to: 0.44 rad/s for 0.6. The motors work about three times as hard as in the walk, so it is for short stretches.
 
 Simulation on a flat floor. It has not run on a real robot yet.

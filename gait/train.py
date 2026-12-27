@@ -18,6 +18,7 @@ sys.path[:0] = [str(HERE), os.environ.get("WALKBOOK", str(HERE.parent.parent / "
 
 import env
 import moves
+import run
 import numpy as np
 import skills
 import torch
@@ -26,7 +27,7 @@ from walkbook import ppo
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument("name")
 p.add_argument("--from", dest="start")
-p.add_argument("--skill", choices=("walk", "hop", "rise", "sway", "kick"), default="walk")
+p.add_argument("--skill", choices=("walk", "hop", "rise", "sway", "kick", "run"), default="walk")
 p.add_argument("--updates", type=int, default=1500)
 p.add_argument("--robots", type=int, default=3072)
 p.add_argument("--threads", type=int, default=6)
@@ -37,8 +38,8 @@ p.add_argument("--at", type=float, default=0.0, help="how upright the walk in --
 p.add_argument("--kl", type=float, default=0.006, help="how much one update may change the walk")
 p.add_argument("--lead", type=float, nargs=2, metavar=("HOLD", "TAKES"), help="updates before and during the way from the ready walk to the upright one")
 a = p.parse_args()
-skills.WORLDS |= dict(sway=moves.Sway, kick=moves.Kick)
-skills.WEIGHTS |= dict(sway=moves.W_SWAY, kick=moves.W_KICK)
+skills.WORLDS |= dict(sway=moves.Sway, kick=moves.Kick, run=run.Run)
+skills.WEIGHTS |= dict(sway=moves.W_SWAY, kick=moves.W_KICK, run=run.W_RUN)
 for pair in a.set:
     k, v = pair.split("=")
     if k in skills.WEIGHTS[a.skill]:
@@ -77,7 +78,7 @@ ready(agent, "standing.net" if a.skill == "rise" else "walking.net")
 if a.start:
     agent.load(Path(a.start))
     agent.iter = 0
-    if a.skill in ("hop", "sway", "kick") and a.skill not in a.start:       # the walk makes nothing of the inputs that tell the rest
+    if a.skill in ("hop", "sway", "kick", "run") and a.skill not in a.start:       # the walk makes nothing of the inputs that tell the rest
         with torch.no_grad():
             agent.actor[0].weight[:, 57:] = 0
         agent.norm.mean[57:], agent.norm.var[57:] = 0, 1

@@ -6,6 +6,8 @@ Five networks, trained on a Mac without a GPU.
 
 **Getting up.** From any side, on robots that all differ a little.
 
+**The run.** Asked to go faster, the walk only takes quicker steps and never leaves the floor, and paying it for that didn't help. So `run_search.py` first looks for a wave that comes on top of the legs of the walk: a harder push and feet that are pulled up, at 2.76 strides a second. It pays for a robot that gets light on its feet, and the first moments in the air come from there. Then the training teaches the network to stay up with it, to hold its neck upright and to go where it is asked. Half of the robots learn it in a mirror, because without that it ran to the left whatever it was asked. The wave is written down in `run.py` and in `brain/run.dy`.
+
 **The hop.** `hop_search.py` looks for four poses that throw the robot into the air, and the training adds what keeps it on its feet. The poses are written down twice, in `skills.py` and in `brain/hop.dy`.
 
 **The kick.** Over to one foot, the other one back, forward through the place where the ball lies, and down again. A hip rolls inward only 8 degrees before its bracket is at the trunk, so there is no standing on one foot for long. The kick is as short as a step. The training knows no ball: it is paid for toes that come through there fast, at the right height and straight ahead. The poses are written down in `moves.py` and in `brain/kick.dy`.
@@ -17,13 +19,14 @@ Five networks, trained on a Mac without a GPU.
 | `env.py` | thousands of robots at once on the CPU, and what the walk is rewarded for |
 | `skills.py` | the same for the hop and for getting up |
 | `moves.py` | the same for the kick and for the posture |
+| `run.py` | the same for the run |
 | `train.py` | the training |
-| `hop_search.py`, `sit_search.py` | the poses of the hop, and the way it sits down when its program ends |
+| `hop_search.py`, `run_search.py`, `sit_search.py` | the poses of the hop, the wave of the run, and the way it sits down when its program ends |
 | `check.py` | the walk in the full simulator, with falls, shoves and measurements |
-| `upright.pt`, `rise.pt`, `hop.pt`, `kick.pt`, `sway.pt` | the finished networks |
+| `upright.pt`, `run.pt`, `rise.pt`, `hop.pt`, `kick.pt`, `sway.pt` | the finished networks |
 
 ```bash
-.venv/bin/python gait/train.py NAME --skill walk          # or hop, rise, kick, sway
+.venv/bin/python gait/train.py NAME --skill walk          # or run, hop, rise, kick, sway
 .venv/bin/python gait/check.py gait/upright.pt --net brain/upright.net
 .venv/bin/python gait/check.py --ready
 ```

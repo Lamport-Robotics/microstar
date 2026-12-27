@@ -24,7 +24,7 @@ On the robot, after `build.sh`: `./run.sh password` once, and `./run.sh panel`. 
 `http://ADDRESS-OF-THE-ROBOT:8088`, for a computer or a phone in the same network. With `./run.sh boot` it starts with the robot. The robot stays down until somebody
 signs in and presses Stand up.
 
-W A S D or the arrow keys walk and turn, Q and E step to the side, as long as they are held down. J hops, B bows,
+W A S D or the arrow keys walk and turn, Q and E step to the side, as long as they are held down. F runs, and A or D with it takes it round a bend. J hops, B bows,
 K and L kick with the left and the right foot, 1 2 3 and V move the head, O is a surprise, Z a doze, X a dance with steps, and Escape sits it down. On a phone, upright or on its side, the same buttons are there for the thumbs. When a key goes up, the page goes away or the connection breaks, the
 robot stops walking within half a second. When the panel itself ends, the robot sits down.
 
@@ -44,6 +44,7 @@ page is plain http: on a network with people that you don't trust, somebody coul
 ```bash
 .venv/bin/python real/robot.py --lying     # gets up, walks, hops, is pushed and knocked over
 .venv/bin/python real/robot.py --moves     # waves, is surprised, kicks, dances and dozes off
+.venv/bin/python real/robot.py --run       # runs out of a walk and back into it, with a shove
 .venv/bin/python real/robot.py --check     # check.dy, held in the air
 .venv/bin/python real/robot.py --kill      # what is left when the program is killed
 ```

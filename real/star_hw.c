@@ -588,7 +588,7 @@ static void steer(void) {
     while (raw && read(0, &c, 1) == 1) {
         static const struct { char key; double v[3]; } keys[] = {
             {'w', {0.25, 0, 0}}, {'s', {-0.1, 0, 0}}, {'a', {0, 0, 0.8}}, {'d', {0, 0, -0.8}},
-            {'q', {0, 0.08, 0}}, {'e', {0, -0.08, 0}}, {'r', {0.2, 0, 0.6}}, {'t', {0.2, 0, -0.6}}, {' ', {0, 0, 0}}};
+            {'q', {0, 0.08, 0}}, {'e', {0, -0.08, 0}}, {'r', {0.2, 0, 0.6}}, {'t', {0.2, 0, -0.6}}, {'f', {0.4, 0, 0}}, {' ', {0, 0, 0}}};
         for (size_t i = 0; i < sizeof keys / sizeof *keys; i++) {
             if (c != keys[i].key) continue;
             memcpy(want, keys[i].v, sizeof want);

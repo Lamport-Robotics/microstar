@@ -14,7 +14,7 @@ const SAY = {
   lost: "The connection is gone. Without it Microstar stands still.",
 };
 // forward m/s, left m/s, turn rad/s
-const GO = { W: [.25, 0, 0], S: [-.1, 0, 0], Q: [0, .08, 0], E: [0, -.08, 0], A: [0, 0, .8], D: [0, 0, -.8] };
+const GO = { W: [.25, 0, 0], S: [-.1, 0, 0], Q: [0, .08, 0], E: [0, -.08, 0], A: [0, 0, .8], D: [0, 0, -.8], F: [.4, 0, 0] };
 const ACT = { J: 4, B: 5, X: 6, 1: 1, 2: 2, 3: 3, V: 7, O: 8, Z: 9, K: 10, L: 11 };
 
 let mode = "closed", feed = null, body = null;
@@ -103,7 +103,9 @@ async function go() {
   if (busy || mode !== "up" || (!held.size && still)) return;
   const v = [0, 0, 0];
   for (const k of held) GO[k].forEach((x, i) => v[i] += x);
-  if (v[0] > 0 && v[2]) { v[0] = .2; v[2] = Math.sign(v[2]) * .6; }      // round a bend
+  const runs = held.has("F");
+  if (runs) { v[0] = .4; v[1] = 0; }
+  if (v[0] > 0 && v[2]) { v[0] = runs ? .36 : .2; v[2] = Math.sign(v[2]) * .6; }      // round a bend
   still = !held.size;
   busy = true;
   await post("/go", { forward: v[0], left: v[1], turn: v[2] }).catch(() => {});

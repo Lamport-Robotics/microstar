@@ -78,7 +78,7 @@ def test_other_sites_get_nothing(ask):
 def test_only_so_fast_and_only_known_moves(ask):
     cookie = ask("/password", {"password": WORD})[1]
     assert ask("/go", {"forward": 50, "left": -50, "turn": 0.5}, cookie)[0] == 200
-    assert ask.robot.told == ["go 0.300 -0.100 0.500"]
+    assert ask.robot.told == ["go 0.400 -0.100 0.500"]
     for bad in ({"act": 0}, {"act": 12}, {"act": "4; stop"}, {}):
         assert ask("/act", bad, cookie)[0] == 400
     assert ask("/go", {"forward": float("nan"), "left": 0, "turn": 0}, cookie)[0] == 400

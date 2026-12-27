@@ -133,6 +133,7 @@ class Gait:
     WHOLE = False
     SPREAD = 1.0        # how far the robots may be from the model
     LOSS = 0.01, 0.09   # friction in the servos, Nm
+    HZ = HZ
 
     def __init__(self, n=2048, threads=6, seed=0, variants=96, calm=False):
         self.n, self.rng, self.calm = n, np.random.default_rng(seed), calm
@@ -288,7 +289,7 @@ class Gait:
         self.state = s = self.states[:, -1].copy()
         s[~np.isfinite(s).all(1)] = 0
         self.t += 1
-        self.phase = (self.phase + 2 * np.pi * HZ * STEP) % (2 * np.pi)
+        self.phase = (self.phase + 2 * np.pi * self.HZ * STEP) % (2 * np.pi)
         self.cmd += 0.12 * (self.ask - self.cmd)
         go, nq = self.moving, 1 + self.model.nq
         quat = s[:, 4:8] + (np.abs(s[:, 4:8]).sum(1, keepdims=True) == 0) * [1.0, 0, 0, 0]

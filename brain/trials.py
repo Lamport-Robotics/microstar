@@ -17,6 +17,7 @@ import story
 import world
 
 WALK = {"forward": (0.25, 0, 0), "back": (-0.1, 0, 0), "sideways": (0, 0.08, 0), "turn": (0, 0, 0.8), "round a bend": (0.2, 0, 0.6), "stands": (0, 0, 0)}
+RUN = {"run": (0.4, 0, 0), "run round a bend": (0.36, 0, 0.6)}      # out of a walk and back into one, with a shove
 ACTS = {"bow": 5, "dance": 6, "wave": 7, "surprise": 8, "doze": 9}
 KICKS = {"kick left": 10, "kick right": 11}
 
@@ -47,6 +48,8 @@ def one(item):
     shove = lambda v: (v * math.cos(way), v * math.sin(way))
     if what in WALK:
         events = [(0, "walk", (0, 0, 0)), (1, "walk", WALK[what]), (5 + seed % 5 * 0.1, "push", shove(0.35)), (9, "over", None)]
+    elif what in RUN:
+        events = [(0, "walk", (0, 0, 0)), (1, "walk", (0.25, 0, 0)), (2.5, "walk", RUN[what]), (6 + seed % 5 * 0.07, "push", shove(0.3)), (8.5, "walk", (0.25, 0, 0)), (10, "walk", (0, 0, 0)), (12, "over", None)]
     elif what == "hop":
         events = [(0, "walk", (0, 0, 0)), (1.5, "act", 4), (4.5, "act", 4), (8, "over", None)]
     elif what in ACTS:
@@ -93,7 +96,7 @@ def one(item):
             off.append([d.geom_xpos[g][:2].copy() for g, _ in soles])
 
     def steps(w):
-        if what == "hop":
+        if what == "hop" or what in RUN:
             feet.append(min((v @ d.geom_xmat[g].reshape(3, 3).T + d.geom_xpos[g])[:, 2].min() for g, v in soles))
 
     asks = {"ask_forward": lambda: float(tale.walk[0]), "ask_left": lambda: float(tale.walk[1]), "ask_turn": lambda: float(tale.walk[2]), "ask_act": tale.take_act, "ask_beat": tale.take_beat}
@@ -109,6 +112,11 @@ def one(item):
     if what in WALK:
         c = log[(log[:, 0] > 2.5) & (log[:, 0] < 5)]
         out |= dict(ahead=c[:, 3].mean(), left=c[:, 4].mean(), turn=c[:, 5].mean(), veer=math.degrees(abs((c[:, 5] - WALK[what][2]).mean() * 2.5)), rolls=np.ptp(c[:, 6]) / 2)
+    elif what in RUN:
+        c = log[(log[:, 0] > 4) & (log[:, 0] < 6)]
+        up = np.array(feet)[int(4 / world.STEP):int(6 / world.STEP)]
+        out |= dict(ahead=c[:, 3].mean(), left=c[:, 4].mean(), turn=c[:, 5].mean(), veer=math.degrees(abs((c[:, 5] - RUN[what][2]).mean() * 2)), rolls=np.ptp(c[:, 6]) / 2,
+                    airborne=(up > 0.001).mean() * 100, highest=np.percentile(up, 98) * 1000)
     elif what == "hop":
         feet = np.array(feet)
         half = int(4.2 / world.STEP)
@@ -140,12 +148,12 @@ if __name__ == "__main__":
     p.add_argument("--told", type=float, help="what the program is told about it")
     a = p.parse_args()
     world.build("star", a.dyno)
-    names = a.only or [*WALK, "hop", *ACTS, "music", *KICKS, "knocked", "lying"]
+    names = a.only or [*WALK, *RUN, "hop", *ACTS, "music", *KICKS, "knocked", "lying"]
     # a Dyno program runs once in a process
     with ProcessPoolExecutor(a.jobs, get_context("spawn"), max_tasks_per_child=1) as pool:
         done = list(pool.map(one, [(n, s, a.volts, a.told) for n in names for s in range(a.seeds)]))
     for n in names:
         rows = [o for (what, *_), o in done if what == n]
         rest = [k for k in rows[0] if k not in ("fell", "stands")]
-        print(f"{n:13} fell {sum(r['fell'] for r in rows):2} of {len(rows)}, stands at the end {sum(r['stands'] for r in rows):2}   "
+        print(f"{n:16} fell {sum(r['fell'] for r in rows):2} of {len(rows)}, stands at the end {sum(r['stands'] for r in rows):2}   "
               + "  ".join(f"{k} {np.nanmean([r[k] for r in rows]):.2f}" for k in rest), flush=True)

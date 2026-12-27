@@ -7,9 +7,12 @@ use feel
 use hop
 use sway
 use kick
+use run
 
 enum Act { None, Nod, Shake, Tilt, Hop, Bow, Dance, Pushed, Wave, Surprise, Doze, KickLeft, KickRight }
 
+const RUNS = 0.3m/s       // asked for more than this, it runs
+const QUICK = 0.28m/s     // and it begins to when it goes this fast
 const BEAT = 500ms        // of the dance: one stride of its walk
 
 // How it holds itself: what the network is asked for in the next round.
@@ -46,6 +49,7 @@ machine Footing {
 struct Mind {
     pose: Pose
     posture: Posture
+    running: float      // from 0 in a walk to 1 in a run
     dancing: bool       // to a beat that it hears
     act: Act
     act_time: s
@@ -67,6 +71,7 @@ fn new_mind() -> Mind {
     Mind {
         pose: Pose { pace: 0m/s, side: 0m/s, spin: 0rad/s, neck: 0rad, nose: 0rad, yaw: 0rad, roll: 0rad },
         posture: UPRIGHT,
+        running: 0.0,
         dancing: false,
         act: Act.None,
         act_time: 0s,
@@ -161,7 +166,7 @@ fn Mind.sways(self) -> bool {
 // Somebody pushed it. `lean` is how far it tips to its left, from -1 to 1. In
 // its own walk that stays under 0.19, and standing it hardly tips at all.
 fn Mind.shoved(mut self, body: Footing, lean: float) {
-    let usual = if body.going { 0.21 } else if self.sways() { 0.2 } else { 0.1 }
+    let usual = if self.running > 0.0 { 0.3 } else if body.going { 0.21 } else if self.sways() { 0.2 } else { 0.1 }
     let more = lean + sin(self.posture.tip)     // than it tips by itself
     if body.down || self.act == Act.Pushed || self.hops() != none || self.kicks() != none || abs(more) < usual { return }
     self.from_left = more < 0.0     // it tips away from the push
@@ -276,6 +281,10 @@ fn Mind.moves(mut self, mut body: Footing, forward: m/s, left: m/s, turn: rad/s,
     self.pose.pace += ((if walks { forward } else { 0m/s }) - self.pose.pace) * 0.12
     self.pose.side += ((if walks { left } else { 0m/s }) - self.pose.side) * 0.12
     self.pose.spin += ((if turns { turn } else { 0rad/s }) - self.pose.spin) * 0.12
+
+    // faster than it can walk, so it runs until it is slow enough again
+    let more = if walks && forward > RUNS && self.pose.pace > QUICK { dt / FADE } else { -(dt / FADE) }
+    self.running = if body.down { 0.0 } else { max(0.0, min(1.0, self.running + more)) }
 
     self.still_time = if self.pose.goes() { 0s } else { self.still_time + dt }
 
@@ -592,4 +601,24 @@ test "it stops for a kick, kicks once, and a tip is no push" {
     }
     assert float(rounds) * 20ms > KICK && float(rounds) * 20ms < KICK + 400ms
     assert mind.act == Act.None && mind.pose.pace > 0.25m/s
+}
+
+test "it runs when it is asked for more than a walk, and walks out of it" {
+    var m = new_mind()
+    var b = Footing()
+    for _ in 0..100 {
+        m.step(mut b, 0.25m/s, 0m/s, 0rad/s, none, 20ms)
+        assert m.running == 0.0
+    }
+    for _ in 0..100 { m.step(mut b, 0.4m/s, 0m/s, 0rad/s, none, 20ms) }
+    assert m.running == 1.0
+    m.start(Act.KickLeft)
+    for _ in 0..20 { m.step(mut b, 0.4m/s, 0m/s, 0rad/s, none, 20ms) }
+    assert m.running == 0.0
+    assert m.kicks() == none    // it stands still first
+    m.start(Act.None)
+    for _ in 0..100 { m.step(mut b, 0.4m/s, 0m/s, 0rad/s, none, 20ms) }
+    b.fall()
+    m.step(mut b, 0.4m/s, 0m/s, 0rad/s, none, 20ms)
+    assert m.running == 0.0
 }

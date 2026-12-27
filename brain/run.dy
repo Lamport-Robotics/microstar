@@ -1,0 +1,64 @@
+// The run: what the legs do on top of the walk. The feet push off harder and
+// come up higher, so between two steps the robot is in the air. run.net keeps
+// it on its feet.
+
+use robot
+use hop
+
+const FADE = 300ms          // for the wave to come and to go
+
+// A swing that comes back with every stride: its middle, and what goes once
+// and twice around in one.
+struct Wave {
+    mid: rad
+    cos1: rad
+    sin1: rad
+    cos2: rad
+    sin2: rad
+}
+
+const BENDS = Wave { mid: 0.978rad, cos1: 0.707rad, sin1: -0.569rad, cos2: 0.032rad, sin2: 0.204rad }
+const LEANS = Wave { mid: 0.001rad, cos1: -0.281rad, sin1: 0.078rad, cos2: 0.018rad, sin2: -0.183rad }
+const POINTS = Wave { mid: 0.055rad, cos1: 0.124rad, sin1: -0.154rad, cos2: -0.193rad, sin2: 0.18rad }
+const ROLLS = Wave { mid: 0rad, cos1: -0.051rad, sin1: 0.039rad, cos2: 0rad, sin2: 0rad }
+
+fn Wave.at(self, share: float) -> rad {
+    let a = share * 1rev
+    self.mid + self.cos1 * cos(a) + self.sin1 * sin(a) + self.cos2 * cos(a * 2.0) + self.sin2 * sin(a * 2.0)
+}
+
+// What a joint does more than in the walk. `share` is how far the stride is,
+// from 0 to 1, and the right leg is half a stride behind the left one.
+fn run_plan(j: Joint, share: float) -> rad {
+    let late = share + 0.5
+    match j {
+        Joint.LeftHipRoll => -ROLLS.at(share)
+        Joint.LeftHipPitch => BENDS.at(share) / 2.0 - LEANS.at(share)
+        Joint.LeftKnee => BENDS.at(share)
+        Joint.LeftAnkle => LEANS.at(share) + BENDS.at(share) / 2.0 - POINTS.at(share)
+        Joint.RightHipRoll => ROLLS.at(late)
+        Joint.RightHipPitch => LEANS.at(late) - BENDS.at(late) / 2.0
+        Joint.RightKnee => -BENDS.at(late)
+        Joint.RightAnkle => POINTS.at(late) - LEANS.at(late) - BENDS.at(late) / 2.0
+        _ => 0rad
+    }
+}
+
+test "one leg does what the other did half a stride before" {
+    for k in 0..100 {
+        let s = float(k) / 100.0
+        assert abs(run_plan(Joint.LeftKnee, s) + run_plan(Joint.RightKnee, s + 0.5)) < 0.001rad
+        assert abs(run_plan(Joint.LeftHipPitch, s) + run_plan(Joint.RightHipPitch, s + 0.5)) < 0.001rad
+        assert abs(run_plan(Joint.LeftAnkle, s) + run_plan(Joint.RightAnkle, s + 0.5)) < 0.001rad
+    }
+}
+
+test "the wave never jumps, and leaves the head alone" {
+    for j in Joint.all {
+        for k in 0..200 {
+            let s = float(k) / 200.0
+            assert abs(run_plan(j, s + 0.005) - run_plan(j, s)) < 0.06rad
+        }
+    }
+    assert run_plan(Joint.HeadYaw, 0.3) == 0rad
+}

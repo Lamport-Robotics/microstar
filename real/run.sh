@@ -95,7 +95,7 @@ except (OSError, KeyError):
 PY
 )
 export STAR_PORT="$port" STAR_LEVEL="$level"
-nets="walking=upright.net rising=rise.net hopping=hop.net swaying=sway.net kicking=kick.net"
+nets="walking=upright.net running=run.net rising=rise.net hopping=hop.net swaying=sway.net kicking=kick.net"
 
 # from the unit above, which keeps the robot's first software away by itself
 if [ "$1" = serve ]; then exec python3 panel/panel.py --star ./star $nets; fi

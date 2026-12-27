@@ -1,4 +1,4 @@
-// Microstar. Walks where it is asked, hops, kicks a ball, dances to music, gets
+// Microstar. Walks and runs where it is asked, hops, kicks a ball, dances to music, gets
 // up by itself, and has a head of its own (mind.dy).
 
 use robot
@@ -6,6 +6,7 @@ use net
 use feel
 use hop
 use mind
+use run
 
 // 1 is a nod, 2 a shake of the head, 3 a curious tilt, 4 a hop, 5 a bow, 6 a
 // dance, 7 a wave with the head, 8 a surprise, 9 a doze, 10 a kick with the
@@ -15,13 +16,15 @@ sensor fn ask_act() -> int? fresh 100ms
 sensor fn ask_beat() -> float? fresh 100ms
 
 setting walking = "upright.net"
+setting running = "run.net"
 setting rising = "rise.net"
 setting hopping = "hop.net"
 setting swaying = "sway.net"
 setting kicking = "kick.net"
 
 const ROUND = 20ms
-const STRIDE = 1s / 2.0     // two steps, as the walk was trained
+const WALK_PACE = 2.0       // strides a second, as the walk was trained
+const RUN_PACE = 2.76       // and the run
 const CHARGED = 7.2V        // below this it doesn't get up
 const LOW = 7.0V            // below this for half a minute it sits down
 const EMPTY = 6.6V          // below this for three seconds, the same
@@ -30,6 +33,7 @@ const HOT = 348K            // 75 degrees, the same
 
 fn main() ! str {
     var walk = load(walking)?
+    var run = load(running)?
     var rise = load(rising)?
     var leap = load(hopping)?
     var sway = load(swaying)?
@@ -40,7 +44,7 @@ fn main() ! str {
     var mind = new_mind()
     var body = Footing()
     var lay = false
-    var clock = 0s
+    var clock = 0.0     // how far it is in a stride, 0 to 1
     var weak = 0s
     var low = 0s
     var volts = battery() else { fail "the battery says nothing" }
@@ -104,10 +108,10 @@ fn main() ! str {
         senses[53] = mind.pose.yaw / 1rad
         senses[54] = mind.pose.roll / 1rad
         // the walk keeps time with a clock, as long as it goes somewhere
-        clock = (clock + ROUND) % STRIDE
+        clock = (clock + (WALK_PACE + (RUN_PACE - WALK_PACE) * mind.running) * (ROUND / 1s)) % 1.0
         let goes = !body.down && mind.pose.goes()
-        senses[55] = if goes { sin(clock / STRIDE * 1rev) } else { 0.0 }
-        senses[56] = if goes { cos(clock / STRIDE * 1rev) } else { 0.0 }
+        senses[55] = if goes { sin(clock * 1rev) } else { 0.0 }
+        senses[56] = if goes { cos(clock * 1rev) } else { 0.0 }
         // the hop is told how far it is
         let air = mind.hops()
         let done = min(1.0, (air else 0s) / HOP)
@@ -124,8 +128,10 @@ fn main() ! str {
             senses[58] = 4.0 * part * (1.0 - part)
             senses[59] = if part >= 1.0 { 0.0 } else if with_left { 1.0 } else { -1.0 }
         }
+        let runs = air == none && swing == none && mind.running > 0.0
+        if runs { senses[57] = mind.running }
         // and a posture is told as it is
-        let sways = air == none && swing == none && mind.sways()
+        let sways = air == none && swing == none && !runs && mind.sways()
         let held = if sways { mind.posture } else { UPRIGHT }
         if sways {
             senses[57] = held.crouch / 1rad
@@ -149,6 +155,8 @@ fn main() ! str {
                 shoot.think(senses, mut wants)
             } else if sways {
                 sway.think(senses, mut wants)
+            } else if runs {
+                run.think(senses, mut wants)
             } else {
                 walk.think(senses, mut wants)
             }
@@ -156,7 +164,7 @@ fn main() ! str {
         for i in 0..JOINTS {
             let j = joints[i]
             let here = (angle(j) else { continue }) - stand(j)
-            let goal = wants[i] * 1rad + plan(j, air else 0s) + kick_plan(j, swing else 0s, with_left) + posture(j, held)
+            let goal = wants[i] * 1rad + plan(j, air else 0s) + kick_plan(j, swing else 0s, with_left) + posture(j, held) + (if runs { run_plan(j, clock) * mind.running } else { 0rad })
             let _ = move(j, within_reach(j, here + (goal - here) * push))
         }
     }
