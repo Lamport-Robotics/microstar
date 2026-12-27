@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f2f3f4">
+    <title>Microstar Simulator</title>
+    <link rel="stylesheet" href="/styles.css">
+    <style>
+      #precision-control label {
+        display: grid;
+        gap: 3px;
+        width: 82px;
+        color: var(--muted);
+        font-size: 10px;
+        white-space: nowrap;
+      }
+      #precision-control input {
+        width: 100%;
+        min-width: 0;
+        height: 28px;
+        padding: 4px;
+        border: 1px solid var(--line);
+        border-radius: 4px;
+        background: white;
+        color: var(--ink);
+        font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/vendor/three.module.js",
+          "three/addons/": "/vendor/"
+        }
+      }
+    </script>
+    <script src="/vendor/lucide.min.js"></script>
+  </head>
+  <body>
+    <main id="simulator" aria-label="Microstar Simulator">
+      <canvas id="viewport"></canvas>
+
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <strong>Microstar Simulator</strong>
+        </div>
+        <div class="connection" id="connection" data-state="connecting">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="connection-label">Connecting</span>
+        </div>
+      </header>
+
+      <div class="loading" id="loading" role="status">Loading model</div>
+
+      <details class="joint-editor" id="joint-editor" hidden open>
+        <summary>Joint control <span>Robot encoder targets</span></summary>
+        <div class="joint-editor-body">
+          <div id="joint-controls"></div>
+          <form id="save-pose-form" class="save-pose-form">
+            <input id="pose-name" type="text" maxlength="48" placeholder="Pose name" aria-label="New pose name" required>
+            <button type="submit" class="icon-button" title="Save all current joint targets" aria-label="Add pose">
+              <i data-lucide="plus"></i><span>Add</span>
+            </button>
+          </form>
+          <output id="pose-message" role="status">Add saves the current joint targets.</output>
+        </div>
+      </details>
+
+      <nav class="controls" aria-label="Simulation controls">
+        <section class="control-group" id="motion-control" aria-label="Move">
+          <h2>Move</h2>
+          <div class="control-items">
+            <button class="icon-button up" data-command="up" title="Forward" aria-label="Forward">
+              <i data-lucide="arrow-up"></i>
+              <span>Forward</span>
+            </button>
+            <button class="icon-button left" data-command="left" title="Left" aria-label="Left">
+              <i data-lucide="arrow-left"></i>
+              <span>Step left</span>
+            </button>
+            <button class="icon-button stop" data-command="clear_motion" title="Zero all motion commands; pose and policy keep running" aria-label="Stop">
+              <i data-lucide="square"></i>
+              <span>Stop</span>
+            </button>
+            <button class="icon-button right" data-command="right" title="Right" aria-label="Right">
+              <i data-lucide="arrow-right"></i>
+              <span>Step right</span>
+            </button>
+            <button class="icon-button down" data-command="down" title="Back" aria-label="Back">
+              <i data-lucide="arrow-down"></i>
+              <span>Back</span>
+            </button>
+            <button class="icon-button" data-command="a" title="Turn left" aria-label="Turn left">
+              <i data-lucide="rotate-ccw"></i>
+              <span>Turn left</span>
+            </button>
+            <button class="icon-button" data-command="e" title="Turn right" aria-label="Turn right">
+              <i data-lucide="rotate-cw"></i>
+              <span>Turn right</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="control-group" id="motion-limits-control" aria-label="Speed limits">
+          <h2>Speed limits</h2>
+          <form id="motion-form" class="control-items">
+            <label>Forward (m/s)<input id="motion-vx" type="number" min="0" step="any" value="0" title="Top speed forward and back" disabled required></label>
+            <label>Sideways (m/s)<input id="motion-vy" type="number" min="0" step="any" value="0" title="Top speed sideways" disabled required></label>
+            <label>Turn (rad/s)<input id="motion-yaw" type="number" min="0" step="any" value="0" title="Top turning speed" disabled required></label>
+            <button type="submit" class="icon-button" title="Apply speed limits. This does not start walking. Enter works too" aria-label="Apply speed limits">
+              <i data-lucide="check"></i><span>Apply</span>
+            </button>
+          </form>
+          <output id="motion-status" class="control-hint" role="status">Edit, then apply · walk with the arrow keys</output>
+        </section>
+
+        <section class="control-group" id="precision-control" aria-label="Precision step" hidden>
+          <h2>Precision step · <span id="precision-phase">Idle</span></h2>
+          <div class="control-items">
+            <label>Distance step (mm)<input id="precision-distance" type="number" step="any" value="10" required></label>
+            <label>Angle step (°)<input id="precision-angle" type="number" step="any" value="5" required></label>
+            <button type="button" class="icon-button" data-precision-axis="x" data-precision-sign="1" disabled>
+              <i data-lucide="arrow-up"></i><span>Forward</span>
+            </button>
+            <button type="button" class="icon-button" data-precision-axis="x" data-precision-sign="-1" disabled>
+              <i data-lucide="arrow-down"></i><span>Back</span>
+            </button>
+            <button type="button" class="icon-button" data-precision-axis="y" data-precision-sign="1" disabled>
+              <i data-lucide="arrow-left"></i><span>Step left</span>
+            </button>
+            <button type="button" class="icon-button" data-precision-axis="y" data-precision-sign="-1" disabled>
+              <i data-lucide="arrow-right"></i><span>Step right</span>
+            </button>
+            <button type="button" class="icon-button" data-precision-axis="yaw" data-precision-sign="1" disabled>
+              <i data-lucide="rotate-ccw"></i><span>Turn left</span>
+            </button>
+            <button type="button" class="icon-button" data-precision-axis="yaw" data-precision-sign="-1" disabled>
+              <i data-lucide="rotate-cw"></i><span>Turn right</span>
+            </button>
+            <button type="button" class="icon-button" id="precision-cancel" data-command="clear_motion" title="Cancel the step and return to the teacher's zero command" disabled>
+              <i data-lucide="square"></i><span>Cancel step</span>
+            </button>
+          </div>
+          <div class="control-hint">One shot: teacher stands 0.8s → student command 0.5s → student settles 1.3s → teacher takes over 0.5s</div>
+          <div class="control-hint">Target <output id="precision-target">--</output></div>
+          <div class="control-hint">Actual <output id="precision-moved">--</output></div>
+          <div class="control-hint">Error <output id="precision-error">--</output></div>
+          <output id="precision-message" class="control-hint" role="status">Waiting for step state</output>
+        </section>
+
+        <section class="control-group" id="hold-pose-control" aria-label="Pose" hidden>
+          <h2>Pose</h2>
+          <div class="control-items">
+            <button class="icon-button" data-command="pose_home" data-hold-pose="home" title="Hold the HOME joint targets through BAM" aria-label="HOME" aria-pressed="false">
+              <i data-lucide="house"></i><span>HOME</span>
+            </button>
+            <button class="icon-button" data-command="pose_zero" data-hold-pose="zero" title="All servo targets at encoder 2048, joint angle 0" aria-label="Zero" aria-pressed="false">
+              <i data-lucide="align-vertical-justify-center"></i><span>Zero</span>
+            </button>
+            <form id="run-pose-form" class="control-items">
+              <select id="saved-pose" aria-label="Saved poses" disabled>
+                <option value="">No saved poses</option>
+              </select>
+              <button type="submit" class="icon-button" id="run-pose" aria-label="Run pose" disabled>
+                <i data-lucide="play"></i><span>Run</span>
+              </button>
+            </form>
+          </div>
+        </section>
+
+        <section class="control-group" aria-label="Moves">
+          <h2>Moves</h2>
+          <div class="control-items">
+            <button class="icon-button" data-command="t" title="Turn the policy on or off" aria-label="Turn the policy on or off">
+              <i data-lucide="circle-pause"></i>
+              <span>Policy</span>
+            </button>
+            <button class="icon-button" data-command="g" title="Ground pick" aria-label="Ground pick">
+              <i data-lucide="move-down"></i>
+              <span>Pick</span>
+            </button>
+            <button class="icon-button" data-command="r" title="Forward roll (R)" aria-label="Forward roll">
+              <i data-lucide="rotate-cw"></i>
+              <span>Forward roll</span>
+            </button>
+            <button class="icon-button" data-command="i" title="Roll into a headstand and hold (I)" aria-label="Headstand">
+              <i data-lucide="flip-vertical"></i>
+              <span>Headstand</span>
+            </button>
+            <button class="icon-button" data-command="j" title="Waiting for jump policy state" aria-label="Jump" disabled>
+              <i data-lucide="arrow-up-from-line"></i>
+              <span>Jump</span>
+            </button>
+            <button class="icon-button" data-command="y" title="Sit / stand" aria-label="Sit / stand">
+              <i data-lucide="armchair"></i>
+              <span>Sit / stand</span>
+            </button>
+            <button class="icon-button" data-command="k" title="No left kick policy loaded" aria-label="Kick with left foot" disabled>
+              <i data-lucide="footprints"></i>
+              <span>Kick left</span>
+            </button>
+            <button class="icon-button" data-command="l" title="No right kick policy loaded" aria-label="Kick with right foot" disabled>
+              <i data-lucide="footprints"></i>
+              <span>Kick right</span>
+            </button>
+            <button class="icon-button" data-command="reset" title="Reset the robot, the policy and the push settings" aria-label="Reset the robot and the push settings">
+              <i data-lucide="rotate-ccw"></i>
+              <span>Reset</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="control-group" id="recovery-pose-control" aria-label="Start pose" hidden>
+          <h2>Start pose</h2>
+          <div class="control-items">
+            <select id="recovery-pose" aria-label="Choose the start pose" disabled>
+              <option value="reset_pose_home">HOME standing</option>
+              <option value="reset_pose_face_down">Face down</option>
+              <option value="reset_pose_face_up">On its back</option>
+              <option value="reset_pose_left_side">On left side</option>
+              <option value="reset_pose_right_side">On right side</option>
+            </select>
+            <button type="button" class="icon-button" id="repeat-recovery-pose" title="Go back to the chosen start pose, keep the pause state" disabled>
+              <i data-lucide="rotate-ccw"></i><span>Replay</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="control-group" id="single-leg-control" aria-label="One-leg pose" hidden>
+          <h2>One-leg stand</h2>
+          <div class="control-items" role="group" aria-label="Support pose">
+            <button type="button" class="icon-button" data-command="single_leg_both" data-single-leg-posture="both" aria-pressed="false">
+              <i data-lucide="footprints"></i><span>Both feet</span>
+            </button>
+            <button type="button" class="icon-button" data-command="single_leg_left" data-single-leg-posture="left" aria-pressed="false">
+              <i data-lucide="arrow-left"></i><span>Left foot support</span>
+            </button>
+            <button type="button" class="icon-button" data-command="single_leg_right" data-single-leg-posture="right" aria-pressed="false">
+              <i data-lucide="arrow-right"></i><span>Right foot support</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="control-group force-controls" aria-label="Push">
+          <h2>Push</h2>
+          <form id="force-form" class="control-items">
+            <button type="button" class="icon-button" data-command="p" title="Push the robot (P). The orange arrow is a preview until you click" aria-label="Push">
+              <i data-lucide="wind"></i>
+              <span>Push</span>
+            </button>
+            <label>Force (N)<input id="force-magnitude" type="number" min="0.1" max="50" step="0.1" value="8" required></label>
+            <label>Height (cm)<input id="force-height" type="number" min="0" max="50" step="1" value="15" title="Height of the push point above the ground" required></label>
+            <label>Direction (°)<input id="force-direction" type="number" min="0" max="360" step="1" value="180" title="Relative to the body: 0° front, 90° left, 180° back, 270° right" required></label>
+            <label>Duration (ms)<input id="force-duration" type="number" min="20" max="2000" step="5" value="100" required></label>
+          </form>
+          <output id="force-status" class="control-hint">No push · arrow is a preview</output>
+        </section>
+
+        <section class="control-group display-controls" aria-label="Display">
+          <h2>Display</h2>
+          <div class="control-items">
+            <label class="speed-control" for="simulation-speed" hidden>
+              <span>Speed <output id="simulation-speed-value" for="simulation-speed">1.0x</output></span>
+              <input id="simulation-speed" type="range" min="0.05" max="1" step="0.05" value="1" aria-label="Speed">
+            </label>
+            <label class="stabilize-display" title="Smooths the picture only. Small moves show a little late; simulation and policy are unchanged">
+              <input id="stabilize-display" type="checkbox"> Smooth view
+            </label>
+            <button class="icon-button" data-command="pause" title="Pause physics and policy, keep the current state" aria-label="Pause simulation" aria-pressed="false" disabled>
+              <i data-lucide="pause"></i>
+              <span>Pause</span>
+            </button>
+            <div class="collision-profile-switch" id="collision-profile-switch" role="group" aria-label="Contact type" hidden>
+              <button type="button" data-collision-profile="walk" aria-pressed="false">Walking</button>
+              <button type="button" data-collision-profile="ground" aria-pressed="false">Ground contacts</button>
+              <button type="button" data-collision-profile="full" aria-pressed="false">Full body contacts</button>
+            </div>
+            <div class="collision-profile-switch" id="collision-display-switch" role="group" aria-label="Display type" hidden>
+              <button type="button" data-display-mode="appearance" aria-pressed="false">Full look</button>
+              <button type="button" data-display-mode="mesh" aria-pressed="false">Collision meshes</button>
+              <button type="button" data-display-mode="hull" aria-pressed="false">Collision hulls</button>
+            </div>
+            <form id="console-connect-form" class="control-items" hidden>
+              <input id="console-address" type="url" value="http://192.168.34.152:8090/" aria-label="Robot console address" required>
+              <button id="console-connect" type="submit">Connect</button>
+              <button id="console-disconnect" type="button" disabled>Disconnect</button>
+              <output id="console-status" role="status">Robot not connected</output>
+            </form>
+            <label>
+              <select id="appearance-palette" aria-label="Colours">
+                <option value="yellow-black">Yellow and black</option>
+                <option value="blue-yellow">Blue and yellow</option>
+                <option value="white-orange" selected>White and orange</option>
+              </select>
+            </label>
+            <button class="icon-button" id="reset-camera" title="Reset view" aria-label="Reset view">
+              <i data-lucide="scan"></i>
+              <span>View</span>
+            </button>
+            <button class="icon-button" id="toggle-collision-display" title="Switch to collision hulls" aria-label="Switch between full look and collision hulls" aria-pressed="false">
+              <i data-lucide="layers"></i>
+              <span>Full look</span>
+            </button>
+            <button class="icon-button" id="toggle-force-arrow" title="Hide push arrow (display only)" aria-label="Show push arrow" aria-pressed="true">
+              <i data-lucide="move-up-right"></i>
+              <span>Force arrow</span>
+            </button>
+          </div>
+        </section>
+        <section class="control-group" id="pose-reset-control" aria-label="Reset" hidden>
+          <h2>Reset</h2>
+          <button class="icon-button" data-command="reset" title="Reset to the current pose, zero speeds and time" aria-label="Reset pose simulation">
+            <i data-lucide="rotate-ccw"></i><span>Reset</span>
+          </button>
+        </section>
+      </nav>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,66 @@
+[build-system]
+requires = ["uv_build>=0.8.19,<0.9.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "microstar"
+
+[project]
+name = "microstar"
+version = "0.2.0"
+description = "Microstar, a small walking robot: its program in Dyno, its simulator and its training"
+readme = "README.md"
+license = "Apache-2.0 AND LicenseRef-Microstar-Models"
+license-files = ["LICENSE", "NOTICE.md", "LICENSE-MODELS.md"]
+requires-python = ">=3.12, <3.13"
+dependencies = [
+    "mjlab==1.3.0",
+    "websockets>=15.0.1,<16",
+    "warp-lang==1.12.0",
+    # Installed as better-actuator-models, imported as bam.
+    "better-actuator-models",
+    "onnxruntime>=1.24.4",
+    "huggingface_hub>=0.27.0",
+    "trimesh",
+    # mjlab 1.3.0 imports scipy without declaring it.
+    "scipy>=1.16",
+    # Named here so the aarch64 source below applies. uv only reads sources
+    # for direct dependencies.
+    "torch==2.9.1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[project.entry-points."mjlab.tasks"]
+microstar = "microstar.tasks"
+
+[project.scripts]
+replay-policy = "microstar.replay_policy:main"
+
+[tool.ruff]
+src = ["src"]
+indent-width = 4
+
+[tool.uv]
+override-dependencies = [
+    # bam pins protobuf<4.0 for messaging we do not use. Without this onnx
+    # falls back to a version that has no wheel.
+    "protobuf>=4.0,<7.0",
+    "onnx>=1.20.1",
+    # bam asks for the PyPI stub zmq==0.0.0, whose wheel is broken. Never true.
+    "zmq ; python_version < '3.0'",
+]
+
+[tool.uv.sources]
+better-actuator-models = { git = "https://github.com/Rhoban/bam.git", branch = "mjlab_frictionloss" }
+# On linux-aarch64 the PyPI torch wheel has no CUDA. Take it from PyTorch's
+# own index there. cu129 matches the CUDA that warp 1.12.0 ships with.
+torch = [
+  { index = "pytorch-cu129", marker = "sys_platform == 'linux' and platform_machine == 'aarch64'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu129"
+url = "https://download.pytorch.org/whl/cu129"
+explicit = true

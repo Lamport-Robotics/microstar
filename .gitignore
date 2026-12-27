@@ -1,0 +1,28 @@
+__pycache__/
+*.py[oc]
+build/
+dist/
+*.egg-info
+.python-version
+.venv
+.pytest_cache/
+.DS_Store
+
+# training runs
+logs/
+wandb/
+*.pt
+*.npz
+
+# built by scripts/build_microstar.py
+src/microstar/robot/microstar/display/
+
+# written by MuJoCo when it warns
+MUJOCO_LOG.TXT
+
+brain/build/
+brain/__pycache__/
+gait/runs/
+gait/__pycache__/
+real/build/
+real/robot/
