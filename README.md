@@ -1,6 +1,6 @@
 # Microstar
 
-A small walking robot with Instar's head, made by Lamport Robotics. It has 14 joints: five in each leg and four in the neck and head.
+A small walking robot with Instar's head, about 29 cm tall, made by Lamport Robotics. It has 15 motors: five in each leg, four in the neck and head, and one for the mouth.
 
 The program that runs it is written in [Dyno](https://github.com/dyno-lang/dyno), a language for robots. It reads the joints and the balance sensor 50 times a second, works out its networks without any library, and checks every command before a servo gets it.
 
@@ -12,6 +12,7 @@ What it does:
 - gets up by itself from any side it falls on
 - looks where it is about to turn, looks around when nothing happens, looks at who pushed it, nods, shakes and tilts its head
 - sits down and lets go of its servos when its program ends, whatever ends it
+- is steered from a page in the browser, on a computer or a phone, behind a password
 
 All of this is tested in simulation. It has not run on a real robot yet.
 
@@ -20,6 +21,7 @@ All of this is tested in simulation. It has not run on a real robot yet.
 | [`brain/`](brain) | the program, in Dyno, with its networks and tests |
 | [`gait/`](gait) | how the walk, the hop and the getting up were trained, on a Mac without a GPU |
 | [`real/`](real) | the servos, the balance sensor and the browser page that steers the real robot |
+| [`head/`](head) | the head, ready to print |
 | `src/microstar/` | the robot model, a simulator in the browser and training tasks for a GPU |
 
 ## Set up
