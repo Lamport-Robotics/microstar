@@ -39,7 +39,7 @@ class Rough(world.World):
 
 
 def one(item):
-    what, seed = item
+    what, seed, volts, told = item
     r = np.random.default_rng(seed)
     way = r.uniform(-math.pi, math.pi)
     shove = lambda v: (v * math.cos(way), v * math.sin(way))
@@ -54,7 +54,7 @@ def one(item):
     else:
         events = [(0, "walk", (0, 0, 0)), (8, "over", None)]
     np.random.seed(seed)
-    sim = world.simulation(floor="full")
+    sim = world.simulation(floor="full", volts=volts)
     sim.reset()
     if what == "lying":
         q = r.normal(size=4)
@@ -84,6 +84,7 @@ def one(item):
     asks = {"ask_forward": lambda: float(tale.walk[0]), "ask_left": lambda: float(tale.walk[1]), "ask_turn": lambda: float(tale.walk[2]), "ask_act": tale.take_act}
     program = world.load("star")
     w = Rough(program, sim, asks, rounds, steps, seed=seed)
+    w.volts = told or volts
     program.dyno_set(**{k: str(world.HERE / f) for k, f in story.NETS.items()})
     w.run()
     log = np.array(log)
@@ -110,14 +111,16 @@ if __name__ == "__main__":
     p.add_argument("--seeds", type=int, default=8)
     p.add_argument("--jobs", type=int, default=5)
     p.add_argument("--only", nargs="*")
+    p.add_argument("--volts", type=float, default=7.7, help="the battery")
+    p.add_argument("--told", type=float, help="what the program is told about it")
     a = p.parse_args()
     world.build("star", a.dyno)
     names = a.only or [*WALK, "hop", "bow", "dance", "knocked", "lying"]
     # a Dyno program runs once in a process
     with ProcessPoolExecutor(a.jobs, get_context("spawn"), max_tasks_per_child=1) as pool:
-        done = list(pool.map(one, [(n, s) for n in names for s in range(a.seeds)]))
+        done = list(pool.map(one, [(n, s, a.volts, a.told) for n in names for s in range(a.seeds)]))
     for n in names:
-        rows = [o for (what, _), o in done if what == n]
+        rows = [o for (what, *_), o in done if what == n]
         rest = [k for k in rows[0] if k not in ("fell", "stands")]
         print(f"{n:13} fell {sum(r['fell'] for r in rows):2} of {len(rows)}, stands at the end {sum(r['stands'] for r in rows):2}   "
               + "  ".join(f"{k} {np.nanmean([r[k] for r in rows]):.2f}" for k in rest), flush=True)

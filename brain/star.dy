@@ -17,7 +17,10 @@ setting hopping = "hop.net"
 
 const ROUND = 20ms
 const STRIDE = 1s / 2.0     // two steps, as the walk was trained
-const EMPTY = 6.6V          // below this it sits down
+const CHARGED = 7.2V        // below this it doesn't get up
+const LOW = 7.0V            // below this for half a minute it sits down
+const EMPTY = 6.6V          // below this for three seconds, the same
+const TRAINED = 7.7V        // the battery that the networks were trained with
 const HOT = 348K            // 75 degrees, the same
 
 fn main() ! str {
@@ -32,6 +35,9 @@ fn main() ! str {
     var lay = false
     var clock = 0s
     var weak = 0s
+    var low = 0s
+    var volts = battery() else { fail "the battery says nothing" }
+    if volts < CHARGED { fail "the battery is too low to start" }
     // slowly from where it lies to where it stands, before anything else
     every ROUND steady {
         for i in 0..JOINTS { let _ = move(joints[i], 0rad) }
@@ -40,9 +46,14 @@ fn main() ! str {
     every ROUND steady {
         if !feel(joints, mut senses, wants) { continue }
         // a hard step pulls the battery down for a moment, so it has to last
-        let fine = (battery() else 0V) > EMPTY && (hottest() else 1000K) < HOT
-        weak = if fine { 0s } else { weak + ROUND }
-        if weak > 3s { break }
+        let now = battery() else 0V
+        weak = if now > EMPTY && (hottest() else 1000K) < HOT { 0s } else { weak + ROUND }
+        low = if now > LOW { 0s } else { low + ROUND }
+        if weak > 3s || low > 30s { break }
+        // a full battery makes the servos stiffer and an empty one softer, so
+        // it asks for less or more to get the same push
+        volts += (max(6V, min(9V, now)) - volts) * 0.02
+        let push = TRAINED / volts
         mind.balance(mut body, -senses[5], ROUND)
         mind.shoved(body, senses[4])
         if mind.act == Act.None && !body.down {
@@ -100,7 +111,9 @@ fn main() ! str {
         }
         for i in 0..JOINTS {
             let j = joints[i]
-            let _ = move(j, within_reach(j, wants[i] * 1rad + plan(j, air else 0s)))
+            let here = (angle(j) else { continue }) - stand(j)
+            let goal = wants[i] * 1rad + plan(j, air else 0s)
+            let _ = move(j, within_reach(j, here + (goal - here) * push))
         }
     }
     fail "the battery is empty or a servo is too hot, so it sits down"

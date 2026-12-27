@@ -34,13 +34,15 @@ def load(name):
     return importlib.import_module(name)
 
 
-def simulation(task="velocity", robot="microstar", floor=None):
-    """`floor="full"` lets the whole body touch the floor and not only the feet."""
+def simulation(task="velocity", robot="microstar", floor=None, volts=7.7):
+    """`floor="full"` lets the whole body touch the floor and not only the feet. `volts` is the battery."""
     from microstar.infer_velocity import VelocitySimulation, parse_args
     policy = {"velocity": "walking.onnx", "stand": "standing.onnx"}[task]
-    return VelocitySimulation(parse_args(
-        [task, str(PACKAGE / "policies" / policy), "--robot-dir", str(PACKAGE / "robot" / robot),
+    sim = VelocitySimulation(parse_args(
+        [task, str(PACKAGE / "policies" / policy), "--robot-dir", str(PACKAGE / "robot" / robot), "--vin", str(volts),
          *(["--collision-profile", floor] if floor else [])], replay=True))
+    sim.volts = volts
+    return sim
 
 
 class World:
@@ -63,7 +65,7 @@ class World:
             program.motor(f"move_{name}", lambda v, i=i: self.move(i, v))
         program.sensor("turning", lambda: self.reading("turning", self.gyro))
         program.sensor("falling", lambda: self.reading("falling", self.down))
-        self.volts, self.heat = 7.8, 310.0
+        self.volts, self.heat = sim.volts, 310.0
         program.sensor("battery", lambda: self.volts)
         program.sensor("hottest", lambda: self.heat)
         program.sensor("awake_yet", lambda: True)
