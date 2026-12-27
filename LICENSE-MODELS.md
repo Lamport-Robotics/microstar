@@ -7,6 +7,6 @@ The Apache License 2.0 of this repository covers the code and the networks. It d
 - `src/microstar/robot/microstar/display/robot_visual.glb`
 - `src/microstar/web/display/robot_visual.glb`
 
-Lamport Robotics uses them with the written permission of their owner. Ask Lamport Robotics before you share them or make something from them.
+Lamport Robotics publishes them here, and uses them commercially, with the written permission of their owner. That permission is for Lamport Robotics. Ask us before you share them or make something from them.
 
 The head parts in `src/microstar/robot/microstar/meshes/` are drawn by Lamport Robotics.
