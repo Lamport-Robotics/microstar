@@ -7,7 +7,7 @@ const SAY = {
   away: "Microstar doesn't answer.",
   resting: "Resting. The servos have no power.",
   rising: "Getting up. Keep your hands clear.",
-  up: "Hold a key to walk.",
+  up: matchMedia("(pointer: coarse)").matches ? "Hold an arrow to walk." : "Hold a key to walk.",
   sitting: "Sitting down.",
   lost: "The connection is gone. Without it Microstar stands still.",
 };
@@ -29,6 +29,12 @@ async function knock() {
   $("door").dataset.to = first ? "/password" : "/login";
   $("wrong").textContent = first ? "At least 8 characters. You need it every time." : "";
   $("door").hidden = false;
+  if (me.new && !me.local) {      // from somewhere else nobody can choose it
+    $("ask").textContent = "There is no password yet";
+    $("wrong").textContent = "Choose it on the computer that this page comes from, then load it again here.";
+    document.querySelector("#door .line").hidden = true;
+    return body?.size();
+  }
   $("password").focus();
   body?.size();
 }
@@ -56,6 +62,13 @@ function open() {
     else if (feed.readyState === EventSource.CLOSED) setTimeout(() => { feed.close(); open(); }, 1000);
   };
 }
+
+// the keys on the glass of a phone cover the lower half of the page
+const seen = window.visualViewport;
+if (seen) seen.onresize = seen.onscroll = () => {
+  $("door").style.setProperty("--typing", Math.max(0, innerHeight - seen.height - seen.offsetTop) + "px");
+  body?.size();
+};
 
 function show(s) {
   if (s.at) {

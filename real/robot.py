@@ -151,8 +151,8 @@ class Robot:
         return self.sim.data.xmat[self.sim.trunk].reshape(3, 3)[2, 2]
 
 
-def beside_panel(robot, star, nets, port, web):
-    panel = subprocess.Popen([sys.executable, str(HERE / "panel/panel.py"), "--host", "127.0.0.1", "--port", str(web), "--star", str(star),
+def beside_panel(robot, star, nets, port, web, host):
+    panel = subprocess.Popen([sys.executable, str(HERE / "panel/panel.py"), "--host", host, "--port", str(web), "--star", str(star),
                               *(f"{k}={v}" for k, v in nets.items())], env=dict(os.environ, STAR_PORT=os.ttyname(port)), start_new_session=True)
     start = time.monotonic()
     for s in (signal.SIGINT, signal.SIGTERM):
@@ -188,6 +188,7 @@ def main():
     p.add_argument("--kill", action="store_true", help="end the program with kill -9 while it walks")
     p.add_argument("--panel", action="store_true", help="leave it to the panel in the browser, until Ctrl+C")
     p.add_argument("--port", type=int, default=8088)
+    p.add_argument("--wifi", action="store_true", help="with --panel: a phone in the same network may open it too")
     a = p.parse_args()
     out = HERE / "build"
     out.mkdir(exist_ok=True)
@@ -201,7 +202,7 @@ def main():
     robot.held = a.check
     nets = {n: HERE.parent / "brain" / f for n, f in (("walking", "upright.net"), ("rising", "rise.net"), ("hopping", "hop.net"))}
     if a.panel:
-        return beside_panel(robot, out / name, nets, theirs, a.port)
+        return beside_panel(robot, out / name, nets, theirs, a.port, "0.0.0.0" if a.wifi else "127.0.0.1")
     star = subprocess.Popen([str(out / name), *(["moving=true"] if a.check else [f"{k}={v}" for k, v in nets.items()])], stdin=stdin, cwd=out,
                             env=dict(os.environ, STAR_PORT=os.ttyname(theirs)))
     story = [(3.0, "kill", None, 0)] if a.kill else STORY

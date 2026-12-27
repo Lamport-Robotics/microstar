@@ -355,7 +355,7 @@ def main():
         p.error("--star is missing")
     Page.password, Page.files = Password(), gather()
     if not Page.password.kept and not ipaddress.ip_address(a.host).is_loopback:
-        raise SystemExit("There is no password yet. ./run.sh password sets one")
+        print("There is no password yet, so nobody can use the page. ./run.sh password sets one", flush=True)
 
     class Server(ThreadingHTTPServer):
         daemon_threads, allow_reuse_address, request_queue_size = True, True, 32

@@ -17,14 +17,15 @@ The robot is steered from a browser. There is no app for it and no gamepad.
 
 ```bash
 .venv/bin/python real/robot.py --lying --panel     # the simulated robot, and then http://localhost:8088
+.venv/bin/python real/robot.py --lying --panel --wifi   # and from a phone in the same network, once a password is chosen
 ```
 
 On the robot, after `build.sh`: `./run.sh password` once, and `./run.sh panel`. The page is then on
-`http://ADDRESS-OF-THE-ROBOT:8088`. With `./run.sh boot` it starts with the robot. The robot stays down until somebody
+`http://ADDRESS-OF-THE-ROBOT:8088`, for a computer or a phone in the same network. With `./run.sh boot` it starts with the robot. The robot stays down until somebody
 signs in and presses Stand up.
 
 W A S D or the arrow keys walk and turn, Q and E step to the side, as long as they are held down. J hops, B bows, X
-dances, 1 2 3 move the head, Escape sits it down. When a key goes up, the page goes away or the connection breaks, the
+dances, 1 2 3 move the head, Escape sits it down. On a phone, upright or on its side, the same buttons are there for the thumbs. When a key goes up, the page goes away or the connection breaks, the
 robot stops walking within half a second. When the panel itself ends, the robot sits down.
 
 What is drawn is the robot as its joints and its gyro say it is, and the footprints are counted from its own steps.
