@@ -17,7 +17,7 @@
 ```
 
 When the program ends, a second process lowers the robot and takes the torque off the servos, also
-after `kill -9`. It sits down as well when the battery stays under 6.6 V or a servo over 75 degrees
-for three seconds. A joint that doesn't answer for 60 ms goes to the standing pose.
+after `kill -9`. It doesn't get up with less than 7.2 V in the battery, and sits down when that stays under 7.0 V for
+half a minute, or under 6.6 V or a servo over 75 degrees for three seconds. A joint that doesn't answer for 60 ms goes to the standing pose.
 
 It has not run on a real robot yet.
