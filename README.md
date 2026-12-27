@@ -19,7 +19,7 @@ All of this is tested in simulation. It has not run on a real robot yet.
 |---|---|
 | [`brain/`](brain) | the program, in Dyno, with its networks and tests |
 | [`gait/`](gait) | how the walk, the hop and the getting up were trained, on a Mac without a GPU |
-| [`real/`](real) | the servos, the balance sensor and the keys of the real robot |
+| [`real/`](real) | the servos, the balance sensor and the browser page that steers the real robot |
 | `src/microstar/` | the robot model, a simulator in the browser and training tasks for a GPU |
 
 ## Set up

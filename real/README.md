@@ -4,11 +4,36 @@
 
 | | |
 |---|---|
-| `star_hw.c` | the bus of the robot, fifteen servos and the gyro board, and the keys that steer it |
+| `star_hw.c` | the bus of the robot, fifteen servos and the gyro board, and what steers it |
+| `panel/` | the page that steers the robot from a browser, and the small server behind it |
 | `build.sh` | writes the C code and the networks into `robot/`, and copies them to a robot |
-| `run.sh` | runs there: stops the robot's own software, starts ours, and puts the old one back after it |
+| `run.sh` | runs there: stops the robot's own software, starts ours, and puts the old one back after it. It can also let ours start with the robot |
 | `robot.py` | the simulated robot behind a serial port, to try all of that without one |
 | `../brain/check.dy` | what to run first: it reads every joint and the gyro, then moves one joint after the other |
+
+## The panel
+
+The robot is steered from a browser. There is no app for it and no gamepad.
+
+```bash
+.venv/bin/python real/robot.py --lying --panel     # the simulated robot, and then http://localhost:8088
+```
+
+On the robot, after `build.sh`: `./run.sh password` once, and `./run.sh panel`. The page is then on
+`http://ADDRESS-OF-THE-ROBOT:8088`. With `./run.sh boot` it starts with the robot. The robot stays down until somebody
+signs in and presses Stand up.
+
+W A S D or the arrow keys walk and turn, Q and E step to the side, as long as they are held down. J hops, B bows, X
+dances, 1 2 3 move the head, Escape sits it down. When a key goes up, the page goes away or the connection breaks, the
+robot stops walking within half a second. When the panel itself ends, the robot sits down.
+
+What is drawn is the robot as its joints and its gyro say it is, and the footprints are counted from its own steps.
+`panel/model.py` makes the shapes from the display model.
+
+The password is kept as a scrypt hash that only the robot's user can read, and after five wrong ones the panel makes a computer wait. The
+page is plain http: on a network with people that you don't trust, somebody could listen in. Don't open the port to the internet.
+
+## Trying it without a robot
 
 ```bash
 .venv/bin/python real/robot.py --lying     # gets up, walks, hops, is pushed and knocked over
