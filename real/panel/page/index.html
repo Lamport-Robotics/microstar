@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Microstar</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="font/familjen-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="panel.css">
+<script type="module" src="panel.js"></script>
+</head>
+<body data-mode="closed">
+<canvas id="stage" aria-label="Microstar, drawn from the readings of its joints"></canvas>
+
+<header>
+  <h1>Microstar</h1>
+  <dl id="health" hidden>
+    <div><dt>Battery</dt><dd id="battery"></dd></div>
+    <div><dt>Warmest servo</dt><dd id="heat"></dd></div>
+  </dl>
+  <button id="leave" class="plain" hidden>Sign out</button>
+</header>
+
+<form id="door" hidden>
+  <label for="password" id="ask">Password</label>
+  <div class="line">
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button>Open</button>
+  </div>
+  <p id="wrong" role="alert"></p>
+</form>
+
+<main id="desk" hidden>
+  <section class="walk" aria-label="Walking">
+    <button data-go="Q" aria-label="Step to the left"><kbd>Q</kbd><i class="a left"></i></button>
+    <button data-go="W" aria-label="Walk forward"><kbd>W</kbd><i class="a up"></i></button>
+    <button data-go="E" aria-label="Step to the right"><kbd>E</kbd><i class="a right"></i></button>
+    <button data-go="A" aria-label="Turn left"><kbd>A</kbd><i class="t left"></i></button>
+    <button data-go="S" aria-label="Walk back"><kbd>S</kbd><i class="a down"></i></button>
+    <button data-go="D" aria-label="Turn right"><kbd>D</kbd><i class="t right"></i></button>
+  </section>
+  <section class="power">
+    <p id="say" role="status"></p>
+    <button id="main"></button>
+  </section>
+  <section class="acts" aria-label="Moves">
+    <button data-act="4"><kbd>J</kbd>Hop</button>
+    <button data-act="5"><kbd>B</kbd>Bow</button>
+    <button data-act="6"><kbd>X</kbd>Dance</button>
+    <button data-act="1"><kbd>1</kbd>Nod</button>
+    <button data-act="2"><kbd>2</kbd>Shake</button>
+    <button data-act="3"><kbd>3</kbd>Tilt</button>
+  </section>
+</main>
+</body>
+</html>

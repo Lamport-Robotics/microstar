@@ -1,5 +1,5 @@
 // The real Microstar behind a Dyno program: fifteen servos and the gyro on one
-// serial bus, and the keys of a terminal or a gamepad to steer it.
+// serial bus, and the keys of a terminal or the panel in a browser to steer it.
 //
 //     dyno build ../brain/star.dy star_hw.c     and then STAR_PORT=/dev/ttyS3 ./star
 //
@@ -15,7 +15,8 @@
 //     STAR_LEVEL  w,x,y,z: how the gyro board is turned on the trunk, from the
 //                 robot's own calibration. run.sh fills it in
 //     STAR_LOOK   set to anything: read everything, send nothing
-//     STAR_PAD    the gamepad, /dev/input/js0 when nothing is said
+//     STAR_TALK   the number of an open socket to panel.py: what it is asked comes
+//                 in there, and how the robot is goes out
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
@@ -30,6 +31,7 @@
 #include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/select.h>
+#include <sys/socket.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -54,10 +56,10 @@ static const double STAND[ALL] = {-0.0107378652, -0.073631078, -0.386563152, 0, 
 // gait/sit_search.py found, and the seconds to get to each. It stays in the last one
 // when nothing holds it. It is made for the weight of Microstar's head.
 static const double DOWN[3][ALL] = {
-    {-0.011, -0.074, -0.569, 0.753, 1.594, -0.416, 0.795, 0, 0, 0.011, 0.074, 0.569, -0.753, -1.594, 0},
-    {-0.011, -0.074, -1.152, 0.306, 0.857, -0.406, 1.032, 0, 0, 0.011, 0.074, 1.152, -0.306, -0.857, 0},
-    {-0.011, -0.074, -0.457, 1.013, 1.978, -0.949, 1.037, 0, 0, 0.011, 0.074, 0.457, -1.013, -1.978, 0}};
-static const double DOWN_IN[3] = {0.1, 0.3, 0.48};
+    {-0.011, -0.074, -0.822, 0.366, 0.948, -0.256, 0.73, 0, 0, 0.011, 0.074, 0.822, -0.366, -0.948, 0},
+    {-0.011, -0.074, -0.444, 0.873, 0.717, -0.899, 0.376, 0, 0, 0.011, 0.074, 0.444, -0.873, -0.717, 0},
+    {-0.011, -0.074, -0.325, 1.037, 1.501, -1.502, -0.095, 0, 0, 0.011, 0.074, 0.325, -1.037, -1.501, 0}};
+static const double DOWN_IN[3] = {0.1, 0.12, 0.6};
 static const double LOW[ALL] = {-26, -40, -110, -70, -83, -130, -90, -120, -17, -30, -26, -43, -74, -70, 0};
 static const double HIGH[ALL] = {30, 26, 43, 74, 70, 55, 83, 120, 17, 20, 40, 110, 70, 83, 39};
 
@@ -77,6 +79,7 @@ static atomic_bool whole, awake, lost;
 static unsigned given[2][ALL], given_body[4];
 static bool opened;
 static int watcher = -1;                    // the end of the pipe that tells the other process
+static int talk = -1;                       // the socket to the panel
 
 static double now(void) {
     struct timespec t;
@@ -283,6 +286,25 @@ static bool shape(void) {
 
 // ---- what runs beside the program ----------------------------------------
 
+// How the robot is, for the panel. When that is gone nobody can steer any more,
+// so the program ends as it does with Ctrl+C.
+static void tell_panel(const struct look *l, bool powered) {
+    static double faces, before_that;
+    static int turn;
+    double up = -(l->turning[0] * l->down[0] + l->turning[1] * l->down[1] + l->turning[2] * l->down[2]);
+    if (before_that) faces += up * fmin(l->when - before_that, 0.1);
+    before_that = l->when;
+    if (talk < 0 || turn++ % 2) return;
+    char m[400];
+    int n = snprintf(m, sizeof m, "%.1f %.0f %d %d %.4f %.4f %.4f %.4f", l->volts, l->hottest, powered, atomic_load(&awake), faces,
+                     l->down[0], l->down[1], l->down[2]);
+    for (int j = 0; j < BEAK; j++) n += snprintf(m + n, sizeof m - (size_t)n, " %.4f", l->at[j]);
+    if (send(talk, m, (size_t)n, MSG_DONTWAIT) >= 0 || errno == EAGAIN || errno == ENOBUFS || errno == EINTR) return;
+    close(talk);
+    talk = -1;
+    kill(getpid(), SIGINT);
+}
+
 static void *run_bus(void *arg) {
     (void)arg;
     double from[ALL], began = 0, next = now(), first = 0;
@@ -331,6 +353,7 @@ static void *run_bus(void *arg) {
             last = l;
             pthread_mutex_unlock(&key);
             atomic_fetch_add(&looked, 1);
+            tell_panel(&l, began && !look_only);
         }
         next = began_look + ROUND;
     }
@@ -376,6 +399,7 @@ static void watch_over(void) {
         return;
     }
     setsid();
+    if (talk >= 0) close(talk);
     for (int s = 1; s < 32; s++) signal(s, SIG_IGN);
     close(pipes[1]);
     char c;
@@ -419,6 +443,13 @@ static void begin(void) {
     if (opened) return;
     opened = true;
     look_only = getenv("STAR_LOOK") != NULL;
+    if (getenv("STAR_TALK")) {
+        talk = atoi(getenv("STAR_TALK"));
+        fcntl(talk, F_SETFD, FD_CLOEXEC);
+#ifdef SO_NOSIGPIPE
+        setsockopt(talk, SOL_SOCKET, SO_NOSIGPIPE, &(int){1}, sizeof(int));
+#endif
+    }
     const char *path = getenv("STAR_PORT"), *turn = getenv("STAR_LEVEL");
     if (turn && *turn && sscanf(turn, "%lf,%lf,%lf,%lf", level, level + 1, level + 2, level + 3) != 4) {
         fprintf(stderr, "star: STAR_LEVEL is four numbers, w,x,y,z\n");
@@ -531,13 +562,9 @@ void move(int j, double away) {
 
 // ---- who steers it -------------------------------------------------------
 
-struct js { uint32_t time; int16_t value; uint8_t type, number; };  // linux/joystick.h
-
 static struct termios before;
 static bool raw, asked_before;
-static int pad = -1;
 static double want[3], want_until;      // forward m/s, left m/s, turn rad/s
-static double stick[3];
 static int act;
 
 static void as_before(void) {
@@ -547,8 +574,6 @@ static void as_before(void) {
 static void steer(void) {
     if (!asked_before) {
         asked_before = true;
-        const char *name = getenv("STAR_PAD");
-        pad = open(name ? name : "/dev/input/js0", O_RDONLY | O_NONBLOCK | O_CLOEXEC);
         if (isatty(0) && tcgetattr(0, &before) == 0) {
             struct termios t = before;
             t.c_lflag &= ~(tcflag_t)(ICANON | ECHO);        // Ctrl+C still ends it
@@ -572,19 +597,24 @@ static void steer(void) {
         if (c == 'b') act = 5;
         if (c == 'x') act = 6;
     }
-    struct js e;
-    while (pad >= 0 && read(pad, &e, sizeof e) == sizeof e) {
-        double v = abs(e.value) < 4000 ? 0 : -e.value / 32767.0;
-        if ((e.type & 0x7f) == 2 && e.number == 1) stick[0] = v * (v > 0 ? 0.3 : 0.12);
-        if ((e.type & 0x7f) == 2 && e.number == 0) stick[1] = v * 0.1;
-        if ((e.type & 0x7f) == 2 && e.number == 3) stick[2] = v * 0.9;
-        if (e.type == 1 && e.value == 1 && e.number < 4) act = e.number == 0 ? 4 : e.number;      // A hops, B, X and Y are for the head
+    // from the panel: "go forward left turn" or "act number"
+    char m[128];
+    for (ssize_t n; talk >= 0 && (n = recv(talk, m, sizeof m - 1, MSG_DONTWAIT)) > 0;) {
+        double v[3];
+        int what;
+        m[n] = 0;
+        if (sscanf(m, "go %lf %lf %lf", v, v + 1, v + 2) == 3 && isfinite(v[0] + v[1] + v[2])) {
+            memcpy(want, v, sizeof want);
+            want_until = now() + 0.4;       // the panel says it again as long as a key is down
+        } else if (sscanf(m, "act %d", &what) == 1 && what >= 1 && what <= 6) {
+            act = what;
+        }
     }
 }
 
 static bool asked(int i, double *out) {
     steer();
-    *out = now() < want_until ? want[i] : stick[i];
+    *out = now() < want_until ? want[i] : 0;
     return true;
 }
 

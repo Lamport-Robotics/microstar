@@ -1,6 +1,7 @@
 """A Microstar to try the real program on: the simulated robot behind a serial port.
 
 .venv/bin/python real/robot.py --dyno path/to/dyno [--save run.npz] [--kill]
+.venv/bin/python real/robot.py --dyno path/to/dyno --panel      and then http://localhost:8088
 
 It answers on the bus as the servos and the gyro board do, in real time, and star runs on it as it
 will on the robot: the same program, the same star_hw.c, the same bytes. Keys are pressed for it.
@@ -150,6 +151,33 @@ class Robot:
         return self.sim.data.xmat[self.sim.trunk].reshape(3, 3)[2, 2]
 
 
+def beside_panel(robot, star, nets, port, web):
+    panel = subprocess.Popen([sys.executable, str(HERE / "panel/panel.py"), "--host", "127.0.0.1", "--port", str(web), "--star", str(star),
+                              *(f"{k}={v}" for k, v in nets.items())], env=dict(os.environ, STAR_PORT=os.ttyname(port)), start_new_session=True)
+    start = time.monotonic()
+    for s in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(s, signal.default_int_handler)
+    try:
+        while panel.poll() is None:
+            behind = time.monotonic() - start - robot.steps * world.STEP
+            if behind > 0.5:        # the computer slept
+                start += behind
+            while robot.steps * world.STEP > time.monotonic() - start:
+                robot.hear()
+                time.sleep(0.0005)
+            robot.hear()
+            robot.step()
+    except KeyboardInterrupt:
+        panel.terminate()
+    end = time.monotonic() + 6      # the robot sits down by itself, whatever ended the panel
+    while (panel.poll() is None or robot.on.any()) and time.monotonic() < end:
+        robot.hear()
+        robot.step()
+        time.sleep(world.STEP)
+    print(f"the panel is gone. The robot {'let go of' if not robot.on.any() else 'still holds'} its joints, {robot.sim.data.qpos[robot.sim.root_qpos + 2] * 100:.0f} cm above the floor, "
+          f"{'upright' if robot.upright > 0.7 else 'on its side'}; {robot.bad} broken packets, past an end stop: {robot.past}")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--dyno", default="dyno")
@@ -158,6 +186,8 @@ def main():
     p.add_argument("--check", action="store_true", help="run check.dy, with every joint moving, and not star.dy")
     p.add_argument("--end", action="store_true", help="only stand and sit down again")
     p.add_argument("--kill", action="store_true", help="end the program with kill -9 while it walks")
+    p.add_argument("--panel", action="store_true", help="leave it to the panel in the browser, until Ctrl+C")
+    p.add_argument("--port", type=int, default=8088)
     a = p.parse_args()
     out = HERE / "build"
     out.mkdir(exist_ok=True)
@@ -170,8 +200,10 @@ def main():
     robot = Robot(ours, a.lying)
     robot.held = a.check
     nets = {n: HERE.parent / "brain" / f for n, f in (("walking", "upright.net"), ("rising", "rise.net"), ("hopping", "hop.net"))}
+    if a.panel:
+        return beside_panel(robot, out / name, nets, theirs, a.port)
     star = subprocess.Popen([str(out / name), *(["moving=true"] if a.check else [f"{k}={v}" for k, v in nets.items()])], stdin=stdin, cwd=out,
-                            env=dict(os.environ, STAR_PORT=os.ttyname(theirs), STAR_PAD="/none"))
+                            env=dict(os.environ, STAR_PORT=os.ttyname(theirs)))
     story = [(3.0, "kill", None, 0)] if a.kill else STORY
     story = [(1.0, "key", "w", 4.0), *story] if a.kill else ([] if a.check else list(story))
     if a.end:
