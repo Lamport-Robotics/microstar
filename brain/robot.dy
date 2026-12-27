@@ -1,0 +1,165 @@
+// Microstar as a program sees it: what it can feel, what it can move, and
+// what has to be true before anything moves.
+
+frame Body      // x forward, y to the left, z up, fixed to the trunk
+
+// The order is the one the walking network was trained with.
+enum Joint {
+    LeftHipYaw
+    LeftHipRoll
+    LeftHipPitch
+    LeftKnee
+    LeftAnkle
+    NeckPitch
+    HeadPitch
+    HeadYaw
+    HeadRoll
+    RightHipYaw
+    RightHipRoll
+    RightHipPitch
+    RightKnee
+    RightAnkle
+}
+
+const JOINTS = 14
+
+// How far a joint is from where it is when the robot just stands.
+type Away = -3.7rad..=3.7rad
+
+sensor fn angle(j: Joint) -> rad? fresh 60ms
+sensor fn speed(j: Joint) -> rad/s? fresh 60ms
+sensor fn turning() -> rad/s in Body? fresh 60ms    // the gyro
+sensor fn falling() -> m/s^2 in Body? fresh 60ms    // which way is down, 1 m/s^2 long
+sensor fn battery() -> V? fresh 2s                  // as the servos see it
+sensor fn hottest() -> K? fresh 2s                  // of all servos
+sensor fn awake_yet() -> bool                       // it has come from where it lay to where it stands
+
+// 0 is the standing pose, so that is also where every joint goes when a rule
+// says no, when a sensor goes quiet and when the program ends or crashes.
+motor fn move(j: Joint, away: Away)
+    when away == 0rad || past_end(j, away) <= 0rad
+    when away == 0rad || angle(j) > -4rad
+    when away == 0rad || turning().length < 60rad/s
+    when away == 0rad || falling().length > 0.5m/s^2
+    off 0rad
+
+// The standing pose.
+fn stand(j: Joint) -> rad {
+    match j {
+        Joint.LeftHipYaw => -0.0107378652rad
+        Joint.LeftHipRoll => -0.073631078rad
+        Joint.LeftHipPitch => -0.386563152rad
+        Joint.LeftKnee => 0rad
+        Joint.LeftAnkle => 0.386563152rad
+        Joint.NeckPitch => 0.411106855rad
+        Joint.HeadPitch => 0.349747628rad
+        Joint.HeadYaw => 0rad
+        Joint.HeadRoll => 0rad
+        Joint.RightHipYaw => 0.0107378652rad
+        Joint.RightHipRoll => 0.073631078rad
+        Joint.RightHipPitch => 0.386563152rad
+        Joint.RightKnee => 0rad
+        Joint.RightAnkle => -0.386563152rad
+    }
+}
+
+// The end stops.
+fn lowest(j: Joint) -> rad {
+    match j {
+        Joint.LeftHipYaw => -26deg
+        Joint.LeftHipRoll => -40deg
+        Joint.LeftHipPitch => -110deg
+        Joint.LeftKnee => -70deg
+        Joint.LeftAnkle => -83deg
+        Joint.NeckPitch => -130deg
+        Joint.HeadPitch => -90deg
+        Joint.HeadYaw => -120deg
+        Joint.HeadRoll => -17deg
+        Joint.RightHipYaw => -30deg
+        Joint.RightHipRoll => -26deg
+        Joint.RightHipPitch => -43deg
+        Joint.RightKnee => -74deg
+        Joint.RightAnkle => -70deg
+    }
+}
+
+fn highest(j: Joint) -> rad {
+    match j {
+        Joint.LeftHipYaw => 30deg
+        Joint.LeftHipRoll => 26deg
+        Joint.LeftHipPitch => 43deg
+        Joint.LeftKnee => 74deg
+        Joint.LeftAnkle => 70deg
+        Joint.NeckPitch => 55deg
+        Joint.HeadPitch => 83deg
+        Joint.HeadYaw => 120deg
+        Joint.HeadRoll => 17deg
+        Joint.RightHipYaw => 20deg
+        Joint.RightHipRoll => 40deg
+        Joint.RightHipPitch => 110deg
+        Joint.RightKnee => 70deg
+        Joint.RightAnkle => 83deg
+    }
+}
+
+// How far this goal is past an end stop. Nothing when it is before both.
+fn past_end(j: Joint, away: rad) -> rad {
+    let goal = away + stand(j)
+    max(0rad, max(lowest(j) - goal, goal - highest(j)) - 0.001deg)
+}
+
+// The nearest place to `goal` that the joint may be sent to.
+fn within_reach(j: Joint, goal: rad) -> Away {
+    Away.clamp(max(lowest(j) - stand(j), min(highest(j) - stand(j), goal)))
+}
+
+test "no joint is sent past its end stop" {
+    for j in Joint.all { given angle(j) = stand(j) }
+    given turning() = Body.vec(0rad/s, 0rad/s, 0rad/s)
+    given falling() = Body.vec(0m/s^2, 0m/s^2, -1m/s^2)
+    for j in Joint.all {
+        assert move(j, within_reach(j, 9rad))
+        assert abs(sent(move, j) + stand(j) - highest(j)) < 0.001deg
+        assert move(j, within_reach(j, -9rad))
+        assert abs(sent(move, j) + stand(j) - lowest(j)) < 0.001deg
+        assert !move(j, Away.clamp(highest(j) - stand(j) + 1deg))
+        assert sent(move, j) == 0rad
+    }
+}
+
+test "a joint that says nothing goes back to standing, and only that one" {
+    for j in Joint.all { given angle(j) = stand(j) }
+    given turning() = Body.vec(0rad/s, 0rad/s, 0rad/s)
+    given falling() = Body.vec(0m/s^2, 0m/s^2, -1m/s^2)
+    for j in Joint.all { assert move(j, 0.1rad) }
+    given angle(Joint.LeftKnee) = none
+    sleep(40ms)
+    assert sent(move, Joint.LeftKnee) == 0.1rad
+    sleep(30ms)
+    assert sent(move, Joint.LeftKnee) == 0rad
+    assert sent(move, Joint.RightKnee) == 0.1rad
+}
+
+test "without the gyro, or without knowing what is down, everything stands" {
+    for j in Joint.all { given angle(j) = stand(j) }
+    given turning() = Body.vec(0rad/s, 0rad/s, 0rad/s)
+    given falling() = Body.vec(0m/s^2, 0m/s^2, -1m/s^2)
+    for j in Joint.all { assert move(j, 0.1rad) }
+    given turning() = none
+    sleep(70ms)
+    for j in Joint.all { assert sent(move, j) == 0rad }
+    given turning() = Body.vec(0rad/s, 0rad/s, 0rad/s)
+    for j in Joint.all { assert move(j, 0.1rad) }
+    given falling() = none
+    sleep(70ms)
+    for j in Joint.all { assert sent(move, j) == 0rad }
+}
+
+test "a crash leaves it standing" {
+    for j in Joint.all { given angle(j) = stand(j) }
+    given turning() = Body.vec(0rad/s, 0rad/s, 0rad/s)
+    given falling() = Body.vec(0m/s^2, 0m/s^2, -1m/s^2)
+    for j in Joint.all { assert move(j, -0.2rad) }
+    program_crashes()
+    for j in Joint.all { assert sent(move, j) == 0rad }
+}

@@ -1,0 +1,107 @@
+// Microstar. Walks where it is asked, hops, gets up by itself, and has a head
+// of its own (mind.dy).
+
+use robot
+use net
+use feel
+use hop
+use mind
+
+// 1 is a nod, 2 a shake of the head, 3 a curious tilt, 4 a hop, 5 a bow and 6 a
+// dance. 0 is nothing.
+sensor fn ask_act() -> int? fresh 100ms
+
+setting walking = "upright.net"
+setting rising = "rise.net"
+setting hopping = "hop.net"
+
+const ROUND = 20ms
+const STRIDE = 1s / 2.0     // two steps, as the walk was trained
+const EMPTY = 6.6V          // below this it sits down
+const HOT = 348K            // 75 degrees, the same
+
+fn main() ! str {
+    var walk = load(walking)?
+    var rise = load(rising)?
+    var leap = load(hopping)?
+    let joints = Joint.all
+    var senses = [0.0; SENSES]
+    var wants = [0.0; MOVES]
+    var mind = new_mind()
+    var body = Footing()
+    var lay = false
+    var clock = 0s
+    var weak = 0s
+    // slowly from where it lies to where it stands, before anything else
+    every ROUND steady {
+        for i in 0..JOINTS { let _ = move(joints[i], 0rad) }
+        if awake_yet() { break }
+    }
+    every ROUND steady {
+        if !feel(joints, mut senses, wants) { continue }
+        // a hard step pulls the battery down for a moment, so it has to last
+        let fine = (battery() else 0V) > EMPTY && (hottest() else 1000K) < HOT
+        weak = if fine { 0s } else { weak + ROUND }
+        if weak > 3s { break }
+        mind.balance(mut body, -senses[5], ROUND)
+        mind.shoved(body, senses[4])
+        if mind.act == Act.None && !body.down {
+            match ask_act() else 0 {
+                1 => mind.start(Act.Nod)
+                2 => mind.start(Act.Shake)
+                3 => mind.start(Act.Tilt)
+                4 => mind.start(Act.Hop)
+                5 => mind.start(Act.Bow)
+                6 => mind.start(Act.Dance)
+                _ => {}
+            }
+        }
+        // when nobody asks any more it stands still
+        mind.step(
+            mut body,
+            Pace.clamp(ask_forward() else 0m/s),
+            Sidestep.clamp(ask_left() else 0m/s),
+            Spin.clamp(ask_turn() else 0rad/s),
+            ROUND,
+        )
+        let lets_go = mind.lets_go()
+        if body.down != lay || lets_go {    // the network starts fresh
+            lay = body.down
+            for i in 0..MOVES {
+                wants[i] = 0.0
+                senses[34 + i] = 0.0
+            }
+        }
+        senses[48] = mind.pose.pace / 1m/s
+        senses[49] = mind.pose.side / 1m/s
+        senses[50] = Spin.clamp(mind.steers(senses[2] * 1rad/s, ROUND)) / 1rad/s
+        senses[51] = mind.pose.neck / 1rad
+        senses[52] = mind.pose.nose / 1rad
+        senses[53] = mind.pose.yaw / 1rad
+        senses[54] = mind.pose.roll / 1rad
+        // the walk keeps time with a clock, as long as it goes somewhere
+        clock = (clock + ROUND) % STRIDE
+        let goes = !body.down && mind.pose.goes()
+        senses[55] = if goes { sin(clock / STRIDE * 1rev) } else { 0.0 }
+        senses[56] = if goes { cos(clock / STRIDE * 1rev) } else { 0.0 }
+        // the hop is told how far it is
+        let air = mind.hops()
+        let done = min(1.0, (air else 0s) / HOP)
+        senses[57] = done
+        senses[58] = 4.0 * done * (1.0 - done)
+        if !lets_go {
+            if body.down {
+                rise.think(senses, mut wants)
+            } else if air != none {
+                leap.think(senses, mut wants)
+            } else {
+                walk.think(senses, mut wants)
+            }
+        }
+        for i in 0..JOINTS {
+            let j = joints[i]
+            let _ = move(j, within_reach(j, wants[i] * 1rad + plan(j, air else 0s)))
+        }
+    }
+    fail "the battery is empty or a servo is too hot, so it sits down"
+}

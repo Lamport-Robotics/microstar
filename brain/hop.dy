@@ -1,0 +1,80 @@
+// The hop: four poses that were searched for in the simulator. hop.net adds
+// what keeps it on its feet.
+
+use robot
+
+struct Key {
+    lean: rad       // the leg forward
+    bend: rad       // less than 0 folds the knee
+    toes: rad       // up
+    neck: rad
+    lasts: s
+}
+
+const CROUCH = 490ms
+const PUSH = 40ms
+const FLIGHT = 120ms
+const LANDING = 300ms
+const RISING = 400ms
+const HOP = CROUCH + PUSH + FLIGHT + LANDING + RISING
+
+// Straight legs: the hip, the knee and the ankle on one plumb line.
+const HIP = -58.32deg
+const KNEE = -58.83deg
+const ANKLE = -0.51deg
+
+fn smooth(x: float) -> float {
+    let u = max(0.0, min(1.0, x))
+    u * u * (3.0 - 2.0 * u)
+}
+
+fn key(k: int) -> Key {
+    match k {
+        0 => Key { lean: -0.136rad, bend: -1.9rad, toes: -0.262rad, neck: 0.599rad, lasts: CROUCH }
+        1 => Key { lean: -0.397rad, bend: 0.8rad, toes: 0.3rad, neck: -0.6rad, lasts: PUSH }
+        2 => Key { lean: 0.083rad, bend: -1.6rad, toes: -0.4rad, neck: 0.583rad, lasts: FLIGHT }
+        _ => Key { lean: -0.2rad, bend: -0.7rad, toes: 0rad, neck: 0rad, lasts: LANDING }
+    }
+}
+
+// How far a joint of this pose is from the same joint standing tall.
+fn from_tall(j: Joint, k: Key) -> rad {
+    let hip = -(k.lean + k.bend / 2.0)
+    let ankle = k.lean - k.bend / 2.0 - k.toes
+    match j {
+        Joint.LeftHipPitch => hip
+        Joint.LeftKnee => -k.bend
+        Joint.LeftAnkle => ankle
+        Joint.RightHipPitch => -hip
+        Joint.RightKnee => k.bend
+        Joint.RightAnkle => -ankle
+        Joint.NeckPitch => k.neck
+        Joint.HeadPitch => k.neck
+        _ => 0rad
+    }
+}
+
+// Where the hop has a joint after `t`, from standing tall.
+fn plan(j: Joint, t: s) -> rad {
+    if t <= 0s || t >= HOP { return 0rad }
+    if t < CROUCH { return from_tall(j, key(0)) * smooth(t / (CROUCH * 0.6)) }
+    if t < CROUCH + PUSH { return from_tall(j, key(1)) }
+    if t < CROUCH + PUSH + FLIGHT { return from_tall(j, key(2)) }
+    let rise = smooth((t - (HOP - RISING)) / RISING)
+    from_tall(j, key(3)) * (1.0 - rise)
+}
+
+test "the hop begins and ends standing tall, and both legs do the same" {
+    for j in Joint.all {
+        assert plan(j, 0s) == 0rad
+        assert abs(plan(j, HOP - 1ms)) < 0.01deg
+        assert plan(j, HOP) == 0rad
+    }
+    for ms in 0..1400 {
+        let t = float(ms) * 1ms
+        assert plan(Joint.LeftKnee, t) == -plan(Joint.RightKnee, t)
+        assert plan(Joint.LeftAnkle, t) == -plan(Joint.RightAnkle, t)
+        assert plan(Joint.HeadYaw, t) == 0rad
+    }
+    assert abs(plan(Joint.LeftKnee, CROUCH - 1ms) - 1.9rad) < 0.001rad
+}

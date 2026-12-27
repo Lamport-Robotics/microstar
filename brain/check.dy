@@ -1,0 +1,91 @@
+// Before the first walk: what the robot feels, joint by joint, and then a
+// small move of every joint while somebody holds it in the air.
+//
+//     check                  only reads. No servo gets power
+//     check moving=true      powers up, stands, and moves one joint after the other
+
+use robot
+
+setting moving = false
+
+const SMALL = 12deg
+
+// How the robot lies, in a word.
+fn way_down(x: float, y: float, z: float) -> str {
+    if z < -0.8 { return "upright" }
+    if z > 0.8 { return "on its head" }
+    if abs(x) > abs(y) { return if x > 0.0 { "tipped forward" } else { "tipped back" } }
+    if y > 0.0 { "tipped to its left" } else { "tipped to its right" }
+}
+
+fn feels() -> bool {
+    let g = falling() else { return false }
+    let w = turning() else { return false }
+    let volts = battery() else { return false }
+    let warm = hottest() else { return false }
+    print("{way_down(g.x / 1m/s^2, g.y / 1m/s^2, g.z / 1m/s^2)}, turning {int(round(w.length to deg/s))} deg/s, {int(round(volts to mV))} mV, warmest servo {int(round(warm / 1K - 273.0))} C")
+    true
+}
+
+fn fits(went: rad) -> bool { went > SMALL * 0.4 && went < SMALL * 1.6 }
+
+// Moves one joint there and back. The answer is how far it went.
+fn nudge(j: Joint) -> rad? {
+    let before = angle(j)?
+    let way = if stand(j) + SMALL < highest(j) { SMALL } else { -SMALL }
+    for k in 0..26 {
+        for i in Joint.all {
+            let _ = move(i, if i == j { Away.clamp(way * (float(k) / 25.0)) } else { 0rad })
+        }
+        sleep(20ms)
+    }
+    sleep(200ms)
+    let after = angle(j)?
+    for _ in 0..15 {
+        for i in Joint.all { let _ = move(i, 0rad) }
+        sleep(20ms)
+    }
+    (after - before) * (if way > 0rad { 1.0 } else { -1.0 })
+}
+
+fn main() ! str {
+    if !feels() { fail "no reading. Is the robot's own software stopped, and the battery in?" }
+    for j in Joint.all {
+        let a = angle(j) else { fail "{j} doesn't answer" }
+        let inside = a > lowest(j) - 3deg && a < highest(j) + 3deg
+        print("{j}: {int(round(a to deg))} deg{if inside { "" } else { ", outside of what it can do" }}")
+    }
+    if !moving {
+        print("now tip it by hand: the words have to say what you do")
+        for _ in 0..20 {
+            sleep(500ms)
+            if !feels() { fail "the readings stopped" }
+        }
+        return
+    }
+    print("hold it in the air. It stands in three seconds")
+    sleep(3s)
+    every 20ms {
+        for j in Joint.all { let _ = move(j, 0rad) }
+        if awake_yet() { break }
+    }
+    var wrong = 0
+    for j in Joint.all {
+        var went = nudge(j) else { fail "{j} went quiet" }
+        // one bad reading is no broken joint, so it gets a second try
+        if !fits(went) { went = nudge(j) else { fail "{j} went quiet" } }
+        let good = fits(went)
+        if !good { wrong += 1 }
+        print("{j}: asked for {int(round(SMALL to deg))} deg, went {int(round(went to deg))}{if good { "" } else { "   <- look at this one" }}")
+    }
+    if wrong > 0 { fail "{wrong} joints didn't do as they were told. Don't let it walk" }
+    print("every joint does as it is told")
+}
+
+test "tipping has the right names" {
+    assert way_down(0.0, 0.0, -1.0) == "upright"
+    assert way_down(0.7, 0.1, -0.7) == "tipped forward"
+    assert way_down(-0.7, 0.1, -0.7) == "tipped back"
+    assert way_down(0.1, 0.7, -0.7) == "tipped to its left"
+    assert way_down(0.1, -0.7, -0.7) == "tipped to its right"
+}

@@ -1,0 +1,33 @@
+// The plain walk: does what it is asked and nothing else. compare.py runs it
+// next to the Python loop that came with the simulator.
+
+use robot
+use net
+use feel
+
+setting network = "walking.net"
+
+fn main() ! str {
+    var net = load(network)?
+    let joints = Joint.all
+    var senses = [0.0; SENSES]
+    var wants = [0.0; MOVES]
+    var pace = 0m/s
+    var side = 0m/s
+    var spin = 0rad/s
+    every 20ms steady {
+        // nobody asks any more: stand still
+        pace += (Pace.clamp(ask_forward() else 0m/s) - pace) * 0.2
+        side += (Sidestep.clamp(ask_left() else 0m/s) - side) * 0.2
+        spin += (Spin.clamp(ask_turn() else 0rad/s) - spin) * 0.2
+        if !feel(joints, mut senses, wants) { continue }
+        senses[48] = pace / 1m/s
+        senses[49] = side / 1m/s
+        senses[50] = spin / 1rad/s
+        net.think(senses, mut wants)
+        for i in 0..JOINTS {
+            let j = joints[i]
+            let _ = move(j, within_reach(j, wants[i] * 1rad))
+        }
+    }
+}

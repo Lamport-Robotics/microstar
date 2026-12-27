@@ -1,0 +1,34 @@
+// What the network is given: what the robot feels, what it did last, and
+// where somebody wants it to go.
+
+use robot
+
+// As far as the walk was trained.
+type Pace = -0.4m/s..=0.4m/s
+type Sidestep = -0.3m/s..=0.3m/s
+type Spin = -1rad/s..=1rad/s
+
+// Whoever steers it: a remote, a phone, or a model that thinks somewhere else.
+sensor fn ask_forward() -> m/s? fresh 500ms
+sensor fn ask_left() -> m/s? fresh 500ms
+sensor fn ask_turn() -> rad/s? fresh 500ms
+
+// Fills in what the robot feels. False when a sensor is quiet, and then the
+// rules have already put the joints where they are safe.
+fn feel(joints: [Joint], mut senses: [float], wants: [float]) -> bool {
+    let w = turning() else { return false }
+    let g = falling() else { return false }
+    senses[0] = w.x / 1rad/s
+    senses[1] = w.y / 1rad/s
+    senses[2] = w.z / 1rad/s
+    senses[3] = g.x / 1m/s^2
+    senses[4] = g.y / 1m/s^2
+    senses[5] = g.z / 1m/s^2
+    for i in 0..JOINTS {
+        let j = joints[i]
+        senses[6 + i] = ((angle(j) else { return false }) - stand(j)) / 1rad
+        senses[20 + i] = (speed(j) else { return false }) / 1rad/s
+        senses[34 + i] = wants[i]
+    }
+    true
+}

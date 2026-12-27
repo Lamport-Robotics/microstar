@@ -1,0 +1,123 @@
+"""star.dy through everything it can do, many times, on robots that are not quite like the model.
+
+.venv/bin/python brain/trials.py --dyno path/to/dyno [--seeds 8] [--only hop]
+
+Every run has its own robot: servo zeros up to 1.5 degrees off, a gyro board that sits up to 1.4
+degrees crooked, noise on every reading, and a shove of 0.35 m/s while it walks.
+"""
+
+import argparse
+import math
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
+
+import mujoco
+import numpy as np
+import story
+import world
+
+WALK = {"forward": (0.25, 0, 0), "back": (-0.1, 0, 0), "sideways": (0, 0.08, 0), "turn": (0, 0, 0.8), "round a bend": (0.2, 0, 0.6), "stands": (0, 0, 0)}
+
+
+class Rough(world.World):
+    def __init__(self, *a, seed=0, **k):
+        r = self.r = np.random.default_rng(seed + 1000)
+        self.zero, self.crooked = np.radians(r.uniform(-1.5, 1.5, 14)), r.uniform(-0.025, 0.025, 3)
+        super().__init__(*a, **k)
+
+    def look(self):
+        super().look()
+        r = self.r
+        self.true_down = self.down.copy()
+        self.angles = self.angles + self.zero + r.uniform(-0.01, 0.01, 14)
+        self.gyro = self.gyro + r.uniform(-0.1, 0.1, 3)
+        self.down = self.down + self.crooked + r.uniform(-0.01, 0.01, 3)
+
+    def move(self, i, away):
+        super().move(i, away)
+        self.goals[i] -= self.zero[i]
+
+
+def one(item):
+    what, seed = item
+    r = np.random.default_rng(seed)
+    way = r.uniform(-math.pi, math.pi)
+    shove = lambda v: (v * math.cos(way), v * math.sin(way))
+    if what in WALK:
+        events = [(0, "walk", (0, 0, 0)), (1, "walk", WALK[what]), (5 + seed % 5 * 0.1, "push", shove(0.35)), (9, "over", None)]
+    elif what == "hop":
+        events = [(0, "walk", (0, 0, 0)), (1.5, "act", 4), (4.5, "act", 4), (8, "over", None)]
+    elif what in ("bow", "dance"):
+        events = [(0, "walk", (0, 0, 0)), (1.5, "act", 5 if what == "bow" else 6), (11, "over", None)]
+    elif what == "knocked":
+        events = [(0, "walk", (0.2 * (seed % 2), 0, 0)), (2, "knock", shove(1.6)), (3, "walk", (0, 0, 0)), (9, "over", None)]
+    else:
+        events = [(0, "walk", (0, 0, 0)), (8, "over", None)]
+    np.random.seed(seed)
+    sim = world.simulation(floor="full")
+    sim.reset()
+    if what == "lying":
+        q = r.normal(size=4)
+        sim.data.qpos[sim.root_qpos + 2] = 0.15
+        sim.data.qpos[sim.root_qpos + 3:sim.root_qpos + 7] = q / np.linalg.norm(q)
+        mujoco.mj_forward(sim.model, sim.data)
+        sim.motor.reset(sim.data.qpos)
+    tale = story.Story(sim, events)
+    log, feet = [], []
+    m, d = sim.model, sim.data
+    soles = []
+    for side in ("left", "right"):
+        g = m.geom(f"{side}_foot_collision").id
+        k = m.geom_dataid[g]
+        soles.append((g, m.mesh_vert[m.mesh_vertadr[k]:m.mesh_vertadr[k] + m.mesh_vertnum[k]]))
+
+    def rounds(w, k):
+        tale.round(w, k)
+        v = d.qvel[sim.root_dof:sim.root_dof + 2]
+        R = d.xmat[sim.trunk].reshape(3, 3)
+        log.append((k * 0.02, R[2, 2], d.xpos[sim.trunk][2], v @ R[:2, 0], v @ R[:2, 1], d.qvel[sim.root_dof + 5], math.degrees(math.atan2(R[2, 1], R[2, 2]))))
+
+    def steps(w):
+        if what == "hop":
+            feet.append(min((v @ d.geom_xmat[g].reshape(3, 3).T + d.geom_xpos[g])[:, 2].min() for g, v in soles))
+
+    asks = {"ask_forward": lambda: float(tale.walk[0]), "ask_left": lambda: float(tale.walk[1]), "ask_turn": lambda: float(tale.walk[2]), "ask_act": tale.take_act}
+    program = world.load("star")
+    w = Rough(program, sim, asks, rounds, steps, seed=seed)
+    program.dyno_set(**{k: str(world.HERE / f) for k, f in story.NETS.items()})
+    w.run()
+    log = np.array(log)
+    fell = (log[:, 1] < 0.5).any()
+    stands = (log[-15:, 1] > 0.92).all() and log[-1, 2] > 0.1
+    out = dict(fell=fell, stands=stands)
+    if what in WALK:
+        c = log[(log[:, 0] > 2.5) & (log[:, 0] < 5)]
+        out |= dict(ahead=c[:, 3].mean(), left=c[:, 4].mean(), turn=c[:, 5].mean(), veer=math.degrees(abs((c[:, 5] - WALK[what][2]).mean() * 2.5)), rolls=np.ptp(c[:, 6]) / 2)
+    elif what == "hop":
+        feet = np.array(feet)
+        half = int(4.2 / world.STEP)
+        out |= dict(up=(max(feet[:half]) * 1000 + max(feet[half:]) * 1000) / 2, air=(feet > 0.002).sum() * world.STEP / 2)
+    elif what in ("knocked", "lying"):
+        since = 0 if what == "lying" else 2
+        low = log[(log[:, 1] < 0.7) & (log[:, 0] > since), 0]
+        out |= dict(took=low.max() - since if len(low) and stands else math.nan)
+    return item, out
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--dyno", default="dyno")
+    p.add_argument("--seeds", type=int, default=8)
+    p.add_argument("--jobs", type=int, default=5)
+    p.add_argument("--only", nargs="*")
+    a = p.parse_args()
+    world.build("star", a.dyno)
+    names = a.only or [*WALK, "hop", "bow", "dance", "knocked", "lying"]
+    # a Dyno program runs once in a process
+    with ProcessPoolExecutor(a.jobs, get_context("spawn"), max_tasks_per_child=1) as pool:
+        done = list(pool.map(one, [(n, s) for n in names for s in range(a.seeds)]))
+    for n in names:
+        rows = [o for (what, _), o in done if what == n]
+        rest = [k for k in rows[0] if k not in ("fell", "stands")]
+        print(f"{n:13} fell {sum(r['fell'] for r in rows):2} of {len(rows)}, stands at the end {sum(r['stands'] for r in rows):2}   "
+              + "  ".join(f"{k} {np.nanmean([r[k] for r in rows]):.2f}" for k in rest), flush=True)
