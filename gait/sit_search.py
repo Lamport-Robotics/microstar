@@ -1,5 +1,5 @@
 """How it sits down when its program ends: three poses, sent without looking, that let it down
-softest and that it stays in when the servos let go. The balance is gone by then, so it can't be a network.
+softest, that keep the antennas off the floor and that it stays in when the servos let go. The balance is gone by then, so it can't be a network.
 
 .venv/bin/python gait/sit_search.py
 """
@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import env
+import mujoco
 import numpy as np
 import skills
 from env import RAD, STEP, TALL, unrotate
@@ -17,6 +18,33 @@ LOW = np.array([-.6, -2.0, -.5, -.6, -.8, .1, -.8, -2.3, -.6, -1.0, -.8, .1, -1.
 TOP = np.array([.5, -.5, .5, .8, 1.0, .8, .8, -1.0, .6, 1.0, 1.4, .8, 1.0, -1.2, .8, 1.0, 1.44, 1.2])
 GOOD = np.array([0.16, -1.40, -0.40, -.437, .707, .17, .1, -1.35, .1, -.247, 1.4, .33, .1, -1.6, .1, -.5, 1.4, .6])
 B, N = 8, 96
+VISUAL = Path(__file__).resolve().parents[1] / "src/microstar/robot/microstar/mujoco/scene_visual.xml"
+
+
+def antennas():
+    """Their points, as the head has them. The physics knows nothing of them."""
+    m, out = mujoco.MjModel.from_xml_path(str(VISUAL)), []
+    for n in ("long", "short"):
+        g = m.geom(f"visual_head_antenna_{n}")
+        k, R = g.dataid[0], np.empty(9)
+        mujoco.mju_quat2Mat(R, g.quat)
+        out.append(m.mesh_vert[m.mesh_vertadr[k]:m.mesh_vertadr[k] + m.mesh_vertnum[k]] @ R.reshape(3, 3).T + g.pos)
+    return np.concatenate(out)
+
+
+TIPS = antennas()
+
+
+def lowest(w, frames):
+    """How high the lowest point of the antennas gets over the floor, in m."""
+    m, out = w.model, np.full(len(frames[0]), 9.0)
+    d, head = mujoco.MjData(m), m.body("head_roll").id
+    for s in frames[20:80:10] + frames[-1:]:
+        for i in range(len(s)):
+            d.qpos[:] = s[i, 1:1 + m.nq]
+            mujoco.mj_kinematics(m, d)
+            out[i] = min(out[i], (TIPS @ d.xmat[head].reshape(3, 3)[2]).min() + d.xpos[head][2])
+    return out
 
 
 def poses(x):
@@ -59,7 +87,8 @@ def sit(w, x, keep=False):
         tip = np.maximum(tip, np.linalg.norm(f.w, axis=1))
         frames.append(w.state.copy())
     lean = np.degrees(np.arccos(np.clip(-f.down[:, 2], -1, 1)))
-    return knock + 0.12 * tip + 0.015 * np.clip(lean - 35, 0, None), knock, tip, lean, frames
+    high = lowest(w, frames)
+    return knock + 0.12 * tip + 0.015 * np.clip(lean - 35, 0, None) + 60 * np.clip(0.008 - high, 0, None), knock, tip, lean, high, frames
 
 
 if __name__ == "__main__":
@@ -70,12 +99,14 @@ if __name__ == "__main__":
     for k in range(18):
         x = np.clip(mean + std * r.normal(size=(N, len(mean))), LOW, TOP)
         x[0] = GOOD if best is None else best[1]
-        score, knock, tip, lean = (v.reshape(N, B).mean(1) + 0.5 * v.reshape(N, B).std(1) for v in sit(w, np.repeat(x, B, 0))[:4])
+        got = sit(w, np.repeat(x, B, 0))
+        high = got[4].reshape(N, B).min(1)
+        score, knock, tip, lean = (v.reshape(N, B).mean(1) + 0.5 * v.reshape(N, B).std(1) for v in got[:4])
         order = np.argsort(score)
         mean, std = 0.4 * mean + 0.6 * x[order[:12]].mean(0), 0.5 * std + 0.5 * x[order[:12]].std(0) + 0.01 * (TOP - LOW)
         i = order[0]
         if k % 7 == 0 or k == 17:
-            print(f"{k:3} best {score[i]:.2f}: knock {knock[i]:.2f} m/s, tips {tip[i]:.1f} rad/s, ends {lean[i]:.0f} deg from upright", flush=True)
+            print(f"{k:3} best {score[i]:.2f}: knock {knock[i]:.2f} m/s, tips {tip[i]:.1f} rad/s, ends {lean[i]:.0f} deg from upright, antennas {high[i] * 1000:.0f} mm up", flush=True)
         best = (score[i], x[i].copy())
     P = poses(best[1][None])[0]
     print("poses", np.round(P, 3).tolist(), "seconds", np.round(best[1][[5, 11, 17]], 2))
